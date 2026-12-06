@@ -38,11 +38,6 @@
       "^axios$": "<rootDir>/node_modules/axios/dist/node/axios.cjs"
     }
   },
-  "jest": {
-    "moduleNameMapper": {
-      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js"
-    }
-  },
   "browserslist": {
     "production": [
       ">0.2%",
