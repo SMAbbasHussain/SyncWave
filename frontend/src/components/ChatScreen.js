@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { FaPaperPlane, FaRobot, FaExchangeAlt, FaCopy, FaTrash, FaExclamationTriangle } from 'react-icons/fa';
+import { FaPaperPlane, FaRobot, FaExchangeAlt, FaCopy, FaTrash, FaExclamationTriangle, FaArrowLeft } from 'react-icons/fa';
 import '../styles/ChatScreen.css';
 import PrivateChatTopBar from './PrivateChatTopBar';
 import AiChatTopBar from './AiChatTopBar';
@@ -899,7 +899,20 @@ function ChatScreen({ socket, activeChat, setActiveChat }) {
 
             <div className={`chat-screen-container ${activeChat.type}-chat-background`}>
                 <div className="chat-screen-content">
-                    <div className="chat-screen-top-bar">{renderTopBar()}</div>
+                    <div className="chat-screen-top-bar">
+                        {activeChat.type !== 'anonymousGroup' && (
+                            <button
+                                type="button"
+                                className="mobile-chat-back-btn"
+                                onClick={() => setActiveChat && setActiveChat({ type: 'none' })}
+                                aria-label="Back to chats"
+                                title="Back to chats"
+                            >
+                                <FaArrowLeft />
+                            </button>
+                        )}
+                        {renderTopBar()}
+                    </div>
                     <div className="chat-screen-messages" role="log" aria-live="polite">
                         <div className="messages-wrapper">
                             {isFetching && messages.length === 0 ? (

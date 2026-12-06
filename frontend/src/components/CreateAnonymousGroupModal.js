@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { FaImage } from 'react-icons/fa';
 import '../styles/CreateAnonymousGroupModal.css';
 import { IoIosArrowDown } from 'react-icons/io';
@@ -7,11 +8,22 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
     const [groupTitle, setGroupTitle] = useState('');
     const [groupDescription, setGroupDescription] = useState('');
     const [groupImage, setGroupImage] = useState(null);
+    const [groupImagePreview, setGroupImagePreview] = useState(null);
     const [selectedCategory, setSelectedCategory] = useState('');
     const [isCategoryOpen, setIsCategoryOpen] = useState(false);
     const modalRef = useRef(null);
     const fileInputRef = useRef(null);
     const dropdownRef = useRef(null);
+
+    useEffect(() => {
+        if (!groupImage) {
+            setGroupImagePreview(null);
+            return;
+        }
+        const objectUrl = URL.createObjectURL(groupImage);
+        setGroupImagePreview(objectUrl);
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [groupImage]);
 
     const categories = [
         "Confessions & Secrets",
@@ -118,7 +130,7 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
 
     if (!isOpen) return null;
 
-    return (
+    const modalMarkup = (
         <div className={`anon-create-modal-overlay ${isOpen ? 'visible' : ''}`}>
             <div className="anon-create-modal-container" ref={modalRef} tabIndex="-1" onKeyDown={handleKeyPress}>
                 <div className="anon-create-modal-header">
@@ -129,8 +141,8 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
                     <div className="anon-group-form">
                         <div className="anon-form-top">
                             <div className="anon-image-upload" onClick={handleImageClick}>
-                                {groupImage ? (
-                                    <img src={URL.createObjectURL(groupImage)} alt="Group" className="anon-image-preview" />
+                                {groupImagePreview ? (
+                                    <img src={groupImagePreview} alt="Group" className="anon-image-preview" />
                                 ) : (
                                     <div className="anon-image-placeholder">
                                         <FaImage className="anon-image-icon" />
@@ -200,12 +212,14 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
                         </div>
                         <div className="anon-form-buttons">
                             <button
+                                type="button"
                                 className="anon-cancel-button"
                                 onClick={handleClose}
                             >
                                 Cancel
                             </button>
                             <button
+                                type="button"
                                 className="anon-save-button"
                                 onClick={handleCreateGroup}
                                 disabled={!isSaveEnabled}
@@ -218,6 +232,8 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
             </div>
         </div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(modalMarkup, document.body) : modalMarkup;
 };
 
 export default CreateAnonymousGroupModal; 

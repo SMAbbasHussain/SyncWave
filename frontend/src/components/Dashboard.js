@@ -139,7 +139,7 @@ function Dashboard({ activeNavItem = 'home', onNavigate }) {
         switch (activeNavItem) {
             case 'groups':
                 return (
-                    <div className="dashboard-content">
+                    <div className={`dashboard-content ${activeChat.type !== 'none' ? 'has-active-chat' : ''}`}>
                         <div className="left-sidebar-content">
                             <div className="groups-view">
                                 <div className="top-section">
@@ -150,7 +150,7 @@ function Dashboard({ activeNavItem = 'home', onNavigate }) {
                                             onChatSelect={(groupId) => handleChatSelect('group', groupId)}
                                         />
                                     ) : (
-                                        <div className="groups-container-placeholder" style={{ height: 'calc(80vh - 120px)' }}></div>
+                                        <div className="groups-container-placeholder"></div>
                                     )}
                                 </div>
                                 <AnonymousGroups
@@ -185,7 +185,7 @@ function Dashboard({ activeNavItem = 'home', onNavigate }) {
             case 'home':
             default:
                 return (
-                    <div className="dashboard-content">
+                    <div className={`dashboard-content ${activeChat.type !== 'none' ? 'has-active-chat' : ''}`}>
                         <div className="left-sidebar-content">
                             <div className="chat-section">
                                 <div className="private-chats-container">

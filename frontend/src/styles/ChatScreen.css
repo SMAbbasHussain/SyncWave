@@ -1,6 +1,8 @@
 .chat-screen-container {
-    width: calc(100% - 20px) !important;
-    height: calc(100% - 20px) !important;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
     background: rgba(0, 6, 22, 0.902);
     border-radius: 12px;
     display: flex;
@@ -11,6 +13,27 @@
     z-index: 1000;
 }
 
+.mobile-chat-back-btn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin-right: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 255, 255, 0.25);
+    background: rgba(0, 119, 255, 0.15);
+    color: #fff;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.mobile-chat-back-btn:hover {
+    background: rgba(0, 255, 255, 0.2);
+    border-color: rgba(0, 255, 255, 0.5);
+}
+
 /* AI Chat background */
 .ai-chat-background {
     background: rgba(0, 6, 22, 0.902);
@@ -18,18 +41,21 @@
 
 .chat-screen-placeholder {
     flex: 1;
+    min-width: 0;
+    height: 100%;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     color: rgba(255, 255, 255, 0.4);
     text-align: center;
+    overflow: hidden;
 }
 
 .chat-screen-placeholder img {
-    position: absolute;
-    bottom: 14%;
-    width: 500px;
+    max-width: min(460px, 75%);
+    max-height: 70%;
+    width: auto;
     height: auto;
     opacity: 0.4;
     filter: grayscale(0.5);
@@ -538,11 +564,6 @@
 
 /* Responsive styles */
 @media screen and (min-width: 1024px) {
-    .chat-screen-container {
-        width: calc(100% -20px);
-        height: calc(100% - 20px);
-    }
-
     .chat-screen-top-bar {
         height: 65px;
         padding: 0 25px;
@@ -563,11 +584,6 @@
 }
 
 @media screen and (min-width: 1280px) {
-    .chat-screen-container {
-        width: calc(100% - 20px);
-        height: calc(100% - 20px);
-    }
-
     .chat-screen-top-bar {
         height: 70px;
         padding: 0 30px;
@@ -588,11 +604,6 @@
 }
 
 @media screen and (min-width: 1440px) {
-    .chat-screen-container {
-        width: calc(100% - 20px);
-        height: calc(100% - 20px);
-    }
-
     .chat-screen-top-bar {
         height: 75px;
         padding: 0 35px;
@@ -612,56 +623,62 @@
     }
 }
 
+@media screen and (max-width: 900px) {
+    .mobile-chat-back-btn {
+        display: inline-flex;
+    }
+}
+
 @media screen and (max-width: 768px) {
     .chat-screen-container {
-        width: calc(100% - 40px);
-        height: calc(100% - 40px);
-        margin: 20px;
+        width: 100%;
+        height: 100%;
+        margin: 0;
     }
 
     .chat-screen-top-bar {
         height: 55px;
-        padding: 0 15px;
+        padding: 0 12px;
     }
 
     .chat-screen-messages {
-        padding: 15px;
+        padding: 14px;
     }
 
     .chat-screen-input {
-        padding: 10px 15px;
+        padding: 10px 12px;
     }
 
     .message {
-        max-width: 85%;
-        padding: 10px 15px;
+        max-width: 92%;
+        padding: 6px 10px;
         font-size: 0.9rem;
     }
 }
 
 @media screen and (max-width: 480px) {
     .chat-screen-container {
-        width: calc(100% - 40px);
-        height: calc(100% - 40px);
-        margin: 20px;
+        width: 100%;
+        height: 100%;
+        margin: 0;
     }
 
     .chat-screen-top-bar {
         height: 50px;
-        padding: 0 12px;
+        padding: 0 10px;
     }
 
     .chat-screen-messages {
-        padding: 12px;
+        padding: 10px;
     }
 
     .chat-screen-input {
-        padding: 8px 12px;
+        padding: 8px 10px;
     }
 
     .message {
-        max-width: 90%;
-        padding: 8px 12px;
+        max-width: 95%;
+        padding: 6px 8px;
         font-size: 0.85rem;
     }
 
@@ -690,13 +707,12 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    height: calc(100% - 70px - 20px - 20px);
+    height: 100%;
+    min-height: 0;
     position: relative;
     z-index: 1;
-    /* To ensure it's above the background gradient but below top bar */
     gap: 0px !important;
     transition: filter 0.3s ease;
-    /* Smooth transition for blur */
 }
 
 .chat-screen-content.blurred {
