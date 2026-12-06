@@ -1,17 +1,39 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { FiPlus, FiEye, FiEyeOff } from 'react-icons/fi';
 import { IoFilterOutline } from 'react-icons/io5';
 import CreateAnonymousGroupModal from './CreateAnonymousGroupModal';
 import '../styles/AnonymousGroups.css';
-import axios from 'axios';
 import { FaUsers } from 'react-icons/fa';
+import { api, resolveMediaUrl } from '../services/apiClient';
+import realtimeClient from '../services/realtimeClient';
 
-const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
+const CATEGORIES = [
+    "Confessions & Secrets",
+    "Emotional Support",
+    "Random Chats",
+    "Deep Conversations",
+    "Taboo Topics",
+    "Unpopular Opinions",
+    "Dark Humor & Memes",
+    "Story Sharing",
+    "Voice Without Face",
+    "Adulting Struggles",
+    "Other"
+];
+
+const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket, activeGroupId }) => {
+    const rt = socket || realtimeClient;
     const [selectedCategory, setSelectedCategory] = useState('');
     const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
-    const [selectedGroupId, setSelectedGroupId] = useState(null);
+    const [selectedGroupId, setSelectedGroupId] = useState(activeGroupId || null);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [groups, setGroups] = useState([]);
+
+    useEffect(() => {
+        if (activeGroupId !== undefined) {
+            setSelectedGroupId(activeGroupId);
+        }
+    }, [activeGroupId]);
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -19,49 +41,42 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
                 setShowCategoryDropdown(false);
             }
         };
-
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    useEffect(() => {
-        const fetchGroups = async () => {
-            try {
-                const response = await axios.get(`${process.env.REACT_APP_API_URL}/api/anonymous-groups`, {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                });
-                setGroups(response.data);
-            } catch (err) {
-                console.error('Error fetching groups:', err);
-            } finally {
-            }
-        };
-
-        fetchGroups();
+    const fetchGroups = useCallback(async () => {
+        try {
+            const response = await api.get('/api/anonymous-groups');
+            setGroups(Array.isArray(response.data) ? response.data : []);
+        } catch (err) {
+            console.error('Error fetching anonymous groups:', err);
+        }
     }, []);
 
+    useEffect(() => {
+        fetchGroups();
+    }, [fetchGroups]);
 
-
-    const categories = [
-        "Confessions & Secrets",
-        "Emotional Support",
-        "Random Chats",
-        "Deep Conversations",
-        "Taboo Topics",
-        "Unpopular Opinions",
-        "Dark Humor & Memes",
-        "Story Sharing",
-        "Voice Without Face",
-        "Adulting Struggles",
-        "Other"
-    ];
-
-    const handleRefresh = () => {
-        const shuffled = [...groups].sort(() => Math.random() - 0.5);
-        setGroups(shuffled);
-    };
+    // Live updates for anonymous rooms created, updated counts, or auto-deleted.
+    useEffect(() => {
+        const offCreated = rt.on('anonymousGroupCreated', (group) => {
+            if (!group?._id) return;
+            setGroups((prev) => [group, ...prev.filter((g) => g._id !== group._id)]);
+        });
+        const offUpdated = rt.on('anonymousGroupUpdated', ({ groupId, activeMembersCount }) => {
+            setGroups((prev) => prev.map((g) => (g._id === groupId ? { ...g, activeMembersCount } : g)));
+        });
+        const offDeleted = rt.on('groupDeleted', ({ groupId }) => {
+            setGroups((prev) => prev.filter((g) => g._id !== groupId));
+            setSelectedGroupId((curr) => (curr === groupId ? null : curr));
+        });
+        return () => {
+            offCreated();
+            offUpdated();
+            offDeleted();
+        };
+    }, [rt]);
 
     const toggleContainer = () => {
         if (onToggle) {
@@ -74,20 +89,10 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
         setShowCategoryDropdown(false);
     };
 
-     const handleAnonymousGroupClick = (groupId) => {
-        if (selectedGroupId === groupId) return;
-        
+    const handleAnonymousGroupClick = (groupId) => {
+        if (!groupId || selectedGroupId === groupId) return;
         setSelectedGroupId(groupId);
-
-        // MODIFIED: Use the socket instance passed via props.
-        // We also check if the socket exists and is connected before emitting.
-        if (socket && socket.connected && groupId) {
-            socket.emit('joinAnonymousGroup', groupId);
-            console.log(`Emitted joinAnonymousGroup for group: ${groupId}`);
-        } else {
-            console.error("Socket is not connected or groupId is missing. Cannot join group.");
-        }
-
+        rt.emit('joinAnonymousGroup', groupId);
         if (onChatSelect) {
             onChatSelect(groupId);
         }
@@ -95,40 +100,26 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
 
     const handleCreateGroup = async (groupData) => {
         try {
-            const response = await axios.post(
-                `${process.env.REACT_APP_API_URL}/api/anonymous-groups`,
-                {
-                    name: groupData.title,
-                    description: groupData.description,
-                    photo: groupData.photo,
-                    category: groupData.category
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`,
-                        'Content-Type': 'application/json'
-                    }
-                }
-            );
+            const response = await api.post('/api/anonymous-groups', {
+                name: groupData.title,
+                description: groupData.description,
+                photo: groupData.photo,
+                category: groupData.category
+            });
 
             if (response.data) {
                 const newGroup = response.data;
-                setGroups(prevGroups => [...prevGroups, newGroup]);
+                setGroups((prevGroups) => [newGroup, ...prevGroups.filter((g) => g._id !== newGroup._id)]);
                 setIsCreateModalOpen(false);
-                // Automatically join the group after creating it
                 handleAnonymousGroupClick(newGroup._id);
-            } else {
-                throw new Error('No data received from server');
             }
         } catch (err) {
             console.error('Error creating anonymous group:', err);
         }
     };
 
-
-
     const filteredGroups = selectedCategory
-        ? groups.filter(group => group.category === selectedCategory)
+        ? groups.filter((group) => group.category === selectedCategory)
         : groups;
 
     return (
@@ -161,7 +152,7 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
                                         >
                                             All Categories
                                         </div>
-                                        {categories.map(category => (
+                                        {CATEGORIES.map((category) => (
                                             <div
                                                 key={category}
                                                 className="category-option"
@@ -184,21 +175,22 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
                     </div>
 
                     <div className={`anon-groups-list ${showCategoryDropdown ? 'dropdown-visible' : ''}`}>
-                        {filteredGroups.map(group => (
+                        {filteredGroups.map((group) => (
                             <div
-                                key={group.id}
+                                key={group._id}
                                 className={`anon-group-item ${selectedGroupId === group._id ? 'active' : ''}`}
                                 onClick={() => handleAnonymousGroupClick(group._id)}
-                            ><div className="group-pic">
+                            >
+                                <div className="group-pic">
                                     {group.photo ? (
-                                        <img src={group.photo} alt={`${group.name}'s picture`} className="group-pic-img" />
+                                        <img src={resolveMediaUrl(group.photo)} alt={group.name} className="group-pic-img" />
                                     ) : (
                                         <FaUsers className="group-pic-icon" />
                                     )}
                                 </div>
                                 <div className="anon-group-info">
                                     <span className="anon-group-name">{group.name}</span>
-                                    <span className="anon-group-members">{group.members} members</span>
+                                    <span className="anon-group-members">{group.activeMembersCount ?? 0} active</span>
                                 </div>
                             </div>
                         ))}
@@ -215,4 +207,4 @@ const AnonymousGroups = ({ onChatSelect, onToggle, isVisible, socket }) => {
     );
 };
 
-export default AnonymousGroups; 
+export default AnonymousGroups;

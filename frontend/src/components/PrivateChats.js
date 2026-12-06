@@ -1,99 +1,117 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { FaSearch, FaTimes, FaUserCircle } from 'react-icons/fa';
 import { FiPlus } from 'react-icons/fi';
 import NewChatModal from './NewChatModal';
 import '../styles/PrivateChats.css';
 import { getFriends } from '../services/friendService';
-import axios from 'axios';
+import { api, cachedGet, resolveMediaUrl } from '../services/apiClient';
+import { invalidateCacheKey } from '../services/localCache';
+import realtimeClient from '../services/realtimeClient';
 
-function PrivateChats({ onChatSelect }) {
+function PrivateChats({ onChatSelect, socket, activeChatId }) {
+  const rt = socket || realtimeClient;
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedChatId, setSelectedChatId] = useState(null);
+  const [selectedChatId, setSelectedChatId] = useState(activeChatId || null);
   const [isSearchActive, setIsSearchActive] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const searchInputRef = useRef(null);
-const [chats, setChats] = useState([]); // initially empty
-
-
+  const [chats, setChats] = useState([]);
   const [friends, setFriends] = useState([]);
 
-  const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-
-
   useEffect(() => {
-    async function fetchFriends() {
-      try {
-        const data = await getFriends();
-        setFriends(data);
-      } catch (error) {
-        // Optionally handle error
-      }
+    if (activeChatId !== undefined) {
+      setSelectedChatId(activeChatId);
     }
-    fetchFriends();
+  }, [activeChatId]);
+
+  const formatConversations = useCallback((conversations = []) => {
+    return conversations.map((conv) => ({
+      id: conv.chatId,
+      participantId: conv.user?._id || null,
+      name: conv.user?.username || 'Unknown User',
+      profilePicUrl: resolveMediaUrl(conv.user?.profilePic || ''),
+      status: conv.user?.status || 'offline',
+      unreadCount: conv.unreadCount || 0,
+      lastMessagePreview: conv.lastMessage?.content || '',
+    }));
   }, []);
 
-  useEffect(() => {
-  async function fetchChats() {
-    const token = localStorage.getItem('token');
+  const loadChats = useCallback(async (forceRefresh = false) => {
     try {
-      const response = await axios.get(`${API_URL}/api/chat/messages/allconversations`, {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
+      await cachedGet('conversations:list', '/api/chat/messages/allconversations', {
+        ttlMs: 5 * 60 * 1000,
+        forceRefresh,
+        onData: (data) => {
+          setChats(formatConversations(data?.conversations || []));
+        },
       });
-
-      const conversations = response.data.conversations;
-
-      // Format conversations into the shape expected by your UI
-      const formattedChats = conversations.map(conv => ({
-        id: conv.chatId,
-        name: conv.user?.username || 'Unknown User', // Fallback if username is missing
-        profilePicUrl: conv.user?.profilePic || '', // Fallback if profilePic is missing
-        status: 'offline' // You can later add real-time status with sockets
-      }));
-
-      setChats(formattedChats);
     } catch (error) {
       console.error('Error fetching chats:', error.response?.data || error.message);
     }
-  }
+  }, [formatConversations]);
 
-  fetchChats();
-}, []);
+  useEffect(() => {
+    getFriends({
+      onData: (data) => setFriends(Array.isArray(data) ? data : []),
+    }).catch(() => {});
+  }, []);
 
-  const filteredChats = chats.filter(chat =>
+  useEffect(() => {
+    loadChats();
+  }, [loadChats]);
+
+  // Live WebSocket updates for presence, new messages, and newly initialized chats.
+  useEffect(() => {
+    const offPresence = rt.on('presenceUpdate', ({ userId, status }) => {
+      if (!userId) return;
+      setChats((prev) => prev.map((c) => (c.participantId === userId ? { ...c, status: status || 'offline' } : c)));
+      setFriends((prev) => prev.map((f) => (f._id === userId ? { ...f, status: status || 'offline' } : f)));
+    });
+    const offNewMsg = rt.on('newMessage', () => {
+      loadChats(true);
+    });
+    const offChatInit = rt.on('chatInitialized', () => {
+      loadChats(true);
+    });
+    const offFriends = rt.on('friendsUpdated', () => {
+      getFriends({ forceRefresh: true, onData: (data) => setFriends(Array.isArray(data) ? data : []) }).catch(() => {});
+    });
+    return () => {
+      offPresence();
+      offNewMsg();
+      offChatInit();
+      offFriends();
+    };
+  }, [rt, loadChats]);
+
+  const filteredChats = chats.filter((chat) =>
     chat.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
- const handleChatClick = async (chatId) => {
-  const token = localStorage.getItem('token');
-  try {
-    const response = await axios.get(`${API_URL}/api/chat/${chatId}/other-participant`, {
-      headers: {
-        Authorization: `Bearer ${token}`
-      }
-    });
-    const participantId = response.data._id;
+  const handleChatClick = async (chat) => {
+    const chatId = typeof chat === 'string' ? chat : chat.id;
+    let participantId = typeof chat === 'object' ? chat.participantId : null;
     setSelectedChatId(chatId);
-    if (onChatSelect) {
-      onChatSelect(chatId, participantId);  // pass participantId here
-    }
-  } catch (error) {
-    console.error('Error fetching participant:', error);
-    // You might want to still call onChatSelect with chatId and null pid or handle error differently
-    if (onChatSelect) {
-      onChatSelect(chatId, null);
-    }
-  }
-};
 
+    if (!participantId) {
+      try {
+        const response = await api.get(`/api/chat/${chatId}/other-participant`);
+        participantId = response.data._id;
+      } catch (error) {
+        console.error('Error fetching participant:', error);
+      }
+    }
+
+    setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, unreadCount: 0 } : c)));
+    if (onChatSelect) {
+      onChatSelect(chatId, participantId);
+    }
+  };
 
   const toggleSearch = () => {
     setIsSearchActive(!isSearchActive);
     if (!isSearchActive) {
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 100);
+      setTimeout(() => searchInputRef.current?.focus(), 100);
     } else {
       setSearchQuery('');
     }
@@ -106,43 +124,33 @@ const [chats, setChats] = useState([]); // initially empty
   };
 
   const handleStartNewChat = async (participantId) => {
-  try {
-    const token = localStorage.getItem('token');
-    const response = await axios.post(
-      `${API_URL}/api/chat/initialize`,
-      { participantId },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+    try {
+      const response = await api.post('/api/chat/initialize', { participantId });
+      const { chat } = response.data;
+      const token = localStorage.getItem('token');
+      const userId = JSON.parse(atob(token.split('.')[1])).userId;
+      const friend = chat.participants.find((p) => p._id !== userId);
+
+      if (friend) {
+        const newChat = {
+          id: chat._id,
+          participantId: friend._id,
+          name: friend.username,
+          status: friend.status || 'offline',
+          profilePicUrl: resolveMediaUrl(friend.profilePic || ''),
+          unreadCount: 0,
+        };
+        setChats((prevChats) => [newChat, ...prevChats.filter((c) => c.id !== chat._id)]);
+        await invalidateCacheKey('conversations:list');
+        handleChatClick(newChat);
       }
-    );
-
-    const { chat } = response.data;
-    console.log(chat)
-
-    // Get the other participant (not the current user)
-    const userId = JSON.parse(atob(token.split('.')[1])).userId; // Decode userId from token
-    const friend = chat.participants.find(p => p._id !== userId);
-
-    if (friend) {
-      const newChat = {
-        id: chat._id,
-        name: friend.username,
-        status: 'offline', // You can set online status separately via socket
-        profilePicUrl: friend.profilePic || '', // Use empty string if not available
-      };
-
-      setChats(prevChats => [newChat, ...prevChats]);
-      handleChatClick(chat._id);
+    } catch (error) {
+      console.error('Error starting new chat:', error.response?.data || error.message);
+      alert(error.response?.data?.error || 'Failed to start chat.');
     }
+  };
 
-  } catch (error) {
-    console.error('Error starting new chat:', error.response?.data || error.message);
-    alert(error.response?.data?.error || 'Failed to start chat.');
-  }
-};
-
+  const displayedChats = searchQuery.trim() === '' ? chats : filteredChats;
 
   return (
     <>
@@ -188,34 +196,12 @@ const [chats, setChats] = useState([]); // initially empty
         </div>
       </div>
       <div className="chat-list">
-        {searchQuery.trim() === "" ? (
-          chats.map(chat => (
+        {displayedChats.length > 0 ? (
+          displayedChats.map((chat) => (
             <div
               key={chat.id}
               className={`chat-item ${selectedChatId === chat.id ? 'active' : ''}`}
-              onClick={() => handleChatClick(chat.id)}
-            >
-              <div className="avatar">
-                {chat.profilePicUrl ? (
-                  <img src={chat.profilePicUrl} alt={`${chat.name}'s avatar`} className="avatar-img" />
-                ) : (
-                  <FaUserCircle className="avatar-icon" />
-                )}
-                
-              </div>
-              <div className="chat-info">
-                <h3 className="chat-name">
-                  {chat.name}
-                </h3>
-              </div>
-            </div>
-          ))
-        ) : filteredChats.length > 0 ? (
-          filteredChats.map(chat => (
-            <div
-              key={chat.id}
-              className={`chat-item ${selectedChatId === chat.id ? 'active' : ''}`}
-              onClick={() => handleChatClick(chat.id)}
+              onClick={() => handleChatClick(chat)}
             >
               <div className="avatar">
                 {chat.profilePicUrl ? (
@@ -228,13 +214,32 @@ const [chats, setChats] = useState([]); // initially empty
               <div className="chat-info">
                 <h3 className="chat-name">
                   {chat.name}
+                  {chat.unreadCount > 0 && (
+                    <span
+                      style={{
+                        marginLeft: '8px',
+                        fontSize: '0.7rem',
+                        padding: '1px 6px',
+                        borderRadius: '999px',
+                        background: '#38bdf8',
+                        color: '#0f172a',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {chat.unreadCount}
+                    </span>
+                  )}
                 </h3>
               </div>
             </div>
           ))
-        ) : (
+        ) : searchQuery.trim() !== '' ? (
           <div className="no-results">
             No chats found matching "{searchQuery}"
+          </div>
+        ) : (
+          <div className="no-results">
+            No conversations yet. Click + to start chatting with a friend!
           </div>
         )}
       </div>
