@@ -228,7 +228,7 @@ func (s *Server) handleSPAFallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
-		if strings.HasPrefix(r.URL.Path, "/static/") {
+		if strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.ServeFile(w, r, absTarget)
