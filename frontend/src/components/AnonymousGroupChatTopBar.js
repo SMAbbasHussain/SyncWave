@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { FaUsers } from 'react-icons/fa';
-import axios from 'axios';
 import ChatDropdownMenu from './ChatDropdownMenu';
 import ConfirmationModal from './ConfirmationModal';
 import AnonymousGroupInfoModal from './AnonymousGroupInfoModal';
 import '../styles/ChatScreen.css';
+import { api, resolveMediaUrl } from '../services/apiClient';
 
-function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
+function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess, onClearSuccess }) {
     const [group, setGroup] = useState(null);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [showClearChatConfirm, setShowClearChatConfirm] = useState(false);
@@ -17,14 +17,7 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
     useEffect(() => {
         const fetchGroupData = async () => {
             try {
-                const response = await axios.get(
-                    `${process.env.REACT_APP_API_URL}/api/anonymous-groups/${groupId}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${localStorage.getItem('token')}`
-                        }
-                    }
-                );
+                const response = await api.get(`/api/anonymous-groups/${groupId}`);
                 setGroup(response.data);
             } catch (error) {
                 console.error('Error fetching anonymous group data:', error);
@@ -58,33 +51,19 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
 
     const handleConfirmClearChat = async () => {
         try {
-            await axios.delete(
-                `${process.env.REACT_APP_API_URL}/api/anonymous-groups/${groupId}/messages`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
-            setShowClearChatConfirm(false);
+            await api.delete(`/api/anonymous-groups/${groupId}/messages`);
+            if (onClearSuccess) onClearSuccess();
         } catch (error) {
             console.error('Error clearing chat:', error);
+        } finally {
+            setShowClearChatConfirm(false);
         }
     };
 
     const handleConfirmLeaveGroup = async () => {
         try {
-            await axios.post(
-                `${process.env.REACT_APP_API_URL}/api/anonymous-groups/${groupId}/leave`,
-                {},
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
+            await api.post(`/api/anonymous-groups/${groupId}/leave`, {});
             setShowLeaveGroupConfirm(false);
-
             if (onLeaveSuccess) {
                 onLeaveSuccess();
             }
@@ -100,7 +79,7 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
             <div className="chat-info">
                 <div className="chat-avatar-icon-container anonymous">
                     {group.photo ? (
-                        <img src={group.photo} alt={`${group.name}'s avatar`} className="chat-avatar" />
+                        <img src={resolveMediaUrl(group.photo)} alt={`${group.name}'s avatar`} className="chat-avatar" />
                     ) : (
                         <div className="chat-avatar-icon-container">
                             <FaUsers className="chat-avatar-icon" />
@@ -138,6 +117,7 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
                 <AnonymousGroupInfoModal
                     group={group}
                     onClose={() => setShowGroupInfoModal(false)}
+                    onLeaveSuccess={onLeaveSuccess}
                     isMuted={isMuted}
                     onMuteToggle={handleMuteNotifications}
                 />
@@ -155,7 +135,7 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
 
             <ConfirmationModal
                 isOpen={showLeaveGroupConfirm}
-                message={`If you leave you may not found "${group.name}" again. You'll also lose all chats of it.`}
+                message={`If you leave you may not find "${group.name}" again. You'll also lose all chats of it.`}
                 onConfirm={handleConfirmLeaveGroup}
                 onClose={() => setShowLeaveGroupConfirm(false)}
                 onCancel={() => setShowLeaveGroupConfirm(false)}
@@ -166,4 +146,4 @@ function AnonymousGroupChatTopBar({ groupId, onLeaveSuccess }) {
     );
 }
 
-export default AnonymousGroupChatTopBar; 
+export default AnonymousGroupChatTopBar;

@@ -1,22 +1,9 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { FaRobot, FaPaperPlane, FaTimes } from 'react-icons/fa';
+import React, { useRef } from 'react';
+import { FaRobot } from 'react-icons/fa';
 import '../styles/AiChat.css';
 
 function AiChat({ onChatSelect }) {
-    const [isChatVisible, setIsChatVisible] = useState(false);
-    const [message, setMessage] = useState('');
-    const [messages, setMessages] = useState([]);
-    const messagesEndRef = useRef(null);
-    const chatBoxRef = useRef(null);
     const chatButtonRef = useRef(null);
-
-    const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    };
-
-    useEffect(() => {
-        scrollToBottom();
-    }, [messages]);
 
     const handleButtonMouseMove = (e) => {
         if (chatButtonRef.current) {
@@ -26,35 +13,6 @@ function AiChat({ onChatSelect }) {
             chatButtonRef.current.style.setProperty('--mouse-x', `${x}%`);
             chatButtonRef.current.style.setProperty('--mouse-y', `${y}%`);
         }
-    };
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!message.trim()) return;
-
-        // Add user message
-        const newMessage = {
-            type: 'user',
-            content: message,
-            timestamp: new Date()
-        };
-        setMessages(prev => [...prev, newMessage]);
-        setMessage('');
-
-        // TODO: Implement AI response logic here
-        // For now, just add a mock AI response
-        setTimeout(() => {
-            const aiResponse = {
-                type: 'ai',
-                content: 'This is a mock AI response. AI integration coming soon!',
-                timestamp: new Date()
-            };
-            setMessages(prev => [...prev, aiResponse]);
-        }, 1000);
-    };
-
-    const toggleChat = () => {
-        setIsChatVisible(!isChatVisible);
     };
 
     return (
@@ -74,4 +32,4 @@ function AiChat({ onChatSelect }) {
     );
 }
 
-export default AiChat; 
+export default AiChat;

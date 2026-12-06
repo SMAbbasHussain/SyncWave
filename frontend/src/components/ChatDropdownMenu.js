@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { FaUser, FaBell, FaTrash, FaUserSlash, FaUsers, FaInfoCircle, FaSignOutAlt } from 'react-icons/fa';
+import { FaUser, FaBell, FaTrash, FaUserSlash, FaInfoCircle, FaSignOutAlt } from 'react-icons/fa';
 import '../styles/ChatDropdownMenu.css';
 
 function ChatDropdownMenu({
@@ -59,6 +59,14 @@ function ChatDropdownMenu({
                                 {isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
                             </button>
                         </li>
+                        {onClearChat && (
+                            <li>
+                                <button onClick={onClearChat}>
+                                    <FaTrash />
+                                    Clear Chat
+                                </button>
+                            </li>
+                        )}
                         <li>
                             <button className="danger" onClick={onBlockUser}>
                                 <FaUserSlash />
@@ -82,6 +90,14 @@ function ChatDropdownMenu({
                                 {isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
                             </button>
                         </li>
+                        {onClearChat && (
+                            <li>
+                                <button onClick={onClearChat}>
+                                    <FaTrash />
+                                    Clear Chat
+                                </button>
+                            </li>
+                        )}
                         <li>
                             <button className="danger" onClick={onLeaveGroup}>
                                 <FaSignOutAlt />
@@ -105,6 +121,14 @@ function ChatDropdownMenu({
                                 {isMuted ? 'Unmute Notifications' : 'Mute Notifications'}
                             </button>
                         </li>
+                        {onClearChat && (
+                            <li>
+                                <button onClick={onClearChat}>
+                                    <FaTrash />
+                                    Clear Chat
+                                </button>
+                            </li>
+                        )}
                         <li>
                             <button className="danger" onClick={onLeaveGroup}>
                                 <FaSignOutAlt />

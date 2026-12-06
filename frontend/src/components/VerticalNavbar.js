@@ -3,15 +3,19 @@ import { AiFillHome } from 'react-icons/ai';
 import { HiUserGroup } from 'react-icons/hi';
 import { FaUserFriends } from 'react-icons/fa';
 import { IoSettingsSharp } from 'react-icons/io5';
-import '../styles/VerticalNavbar.css'; // We will create this CSS file later
+import '../styles/VerticalNavbar.css';
 
-function VerticalNavbar({ onNavItemChange }) {
+function VerticalNavbar({ activeItem, onNavItemChange }) {
     const [activeNavItem, setActiveNavItem] = useState(() => {
-        // Initialize from localStorage or default to 'home'
-        return localStorage.getItem('activeNavItem') || 'home';
+        return activeItem || localStorage.getItem('activeNavItem') || 'home';
     });
 
-    // Update localStorage when activeNavItem changes
+    useEffect(() => {
+        if (activeItem && activeItem !== activeNavItem) {
+            setActiveNavItem(activeItem);
+        }
+    }, [activeItem, activeNavItem]);
+
     useEffect(() => {
         localStorage.setItem('activeNavItem', activeNavItem);
     }, [activeNavItem]);
@@ -50,4 +54,4 @@ function VerticalNavbar({ onNavItemChange }) {
     );
 }
 
-export default VerticalNavbar; 
+export default VerticalNavbar;

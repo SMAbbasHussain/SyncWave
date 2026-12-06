@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import "../styles/signup.css";
 import Background from "./Background";
+import { api } from "../services/apiClient";
 
 function Signup() {
   const [formData, setFormData] = useState({
@@ -12,6 +13,7 @@ function Signup() {
     confirmPassword: "",
   });
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleChange = (e) => {
@@ -20,60 +22,52 @@ function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(""); // Clear previous errors at the start
+    setError("");
 
-    // 1. Password match check
     if (formData.password !== formData.confirmPassword) {
       setError("Passwords do not match");
       return;
     }
 
-    // 2. Phone number validation
     const phoneRegex = /^\d{7,15}$/;
-    const strippedPhone = formData.phoneNo.replace(/[\s()-+]/g, ""); // Remove spaces, (), -, +
+    const strippedPhone = formData.phoneNo.replace(/[\s()-+]/g, "");
 
     if (!phoneRegex.test(strippedPhone)) {
       setError("Please enter a valid phone number (7-15 digits).");
       return;
     }
 
-    // 3. Check for all fields
-    if (formData.email && formData.password && formData.username && formData.phoneNo) {
-      try {
-        const response = await fetch(`${process.env.REACT_APP_API_URL}/api/auth/signup`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: formData.email,
-            username: formData.username,
-            password: formData.password,
-            phoneNo: formData.phoneNo, // Send the original formatted number
-          }),
-        });
-
-        const data = await response.json();
-
-        if (response.ok) {
-          localStorage.setItem("token", data.token);
-          localStorage.setItem("user", JSON.stringify({
-            _id: data.user._id,
-            username: data.user.username,
-            email: data.user.email,
-            phoneNo: data.user.phoneNo,
-            profilePic: data.user.profilePic || "/PFP2.png",
-            bio: "",
-            isLoggedIn: true,
-          }));
-          navigate("/profile-setup");
-        } else {
-          setError(data.error || "Signup failed"); // Use setError
-        }
-      } catch (err) {
-        console.error("Signup error:", err);
-        setError("An error occurred. Please try again."); // Use setError
-      }
-    } else {
+    if (!formData.email || !formData.password || !formData.username || !formData.phoneNo) {
       setError("Please fill in all required fields.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { data } = await api.post('/api/auth/signup', {
+        email: formData.email.trim(),
+        username: formData.username.trim(),
+        password: formData.password,
+        phoneNo: formData.phoneNo.trim(),
+      });
+
+      localStorage.setItem("token", data.token);
+      localStorage.setItem("user", JSON.stringify({
+        _id: data.user._id,
+        username: data.user.username,
+        email: data.user.email,
+        phoneNo: data.user.phoneNo,
+        profilePic: data.user.profilePic || "/PFP2.png",
+        bio: data.user.bio || "",
+        status: data.user.status || "online",
+        isLoggedIn: true,
+      }));
+      navigate("/profile-setup");
+    } catch (err) {
+      console.error("Signup error:", err);
+      setError(err.response?.data?.error || err.response?.data?.message || "An error occurred. Please try again.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -162,8 +156,8 @@ function Signup() {
 
             {error && <p className="error-message">{error}</p>}
 
-            <button className="signup-btn-signup" type="submit">
-              Submit
+            <button className="signup-btn-signup" type="submit" disabled={loading}>
+              {loading ? "Creating Account..." : "Submit"}
             </button>
           </form>
         </div>

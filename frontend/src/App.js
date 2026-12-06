@@ -7,7 +7,6 @@ import ProfileSetup from "./components/ProfileSetup";
 import LandingPage from "./pages/LandingPage";
 import LoadingToHome from "./components/LoadingToHome";
 import "./styles/App.css";
-import Background from './components/Background';
 import AuthSuccess from './components/authSuccess';
 
 function App() {

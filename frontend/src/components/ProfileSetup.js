@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from 'react-toastify'; // 1. Import toast
+import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import "../styles/ProfileSetup.css";
 import Background from "./Background";
+import { api } from "../services/apiClient";
 
 function ProfileSetup() {
   const [profilePic, setProfilePic] = useState(null);
@@ -11,11 +12,9 @@ function ProfileSetup() {
   const [isFormFilled, setIsFormFilled] = useState(false);
   const navigate = useNavigate();
 
-  // 2. ADD AUTHENTICATION GUARD
   useEffect(() => {
     const token = localStorage.getItem("token");
     if (!token) {
-      // If no token, redirect to login with a message
       navigate('/login', {
         replace: true,
         state: { message: "You need an account to set up a profile." }
@@ -23,8 +22,6 @@ function ProfileSetup() {
     }
   }, [navigate]);
 
-
-  // Monitor form state changes to enable/disable buttons
   useEffect(() => {
     setIsFormFilled(!!(profilePic || bio.trim()));
   }, [profilePic, bio]);
@@ -32,7 +29,6 @@ function ProfileSetup() {
   const handleImageChange = (e) => {
     const file = e.target.files[0];
     if (file) {
-      // Basic validation for file size (e.g., 5MB)
       if (file.size > 5 * 1024 * 1024) {
         toast.error("Image file is too large! Please choose a file smaller than 5MB.");
         return;
@@ -53,9 +49,8 @@ function ProfileSetup() {
     if (!isFormFilled) return;
 
     const token = localStorage.getItem("token");
-    const storedUser = JSON.parse(localStorage.getItem('user'));
+    const storedUser = JSON.parse(localStorage.getItem('user') || '{}');
 
-    // This check is redundant due to the useEffect guard, but good for safety
     if (!token) {
       toast.error("Authentication session expired. Please log in again.");
       navigate('/login');
@@ -63,37 +58,23 @@ function ProfileSetup() {
     }
 
     try {
-      const response = await fetch(`${process.env.REACT_APP_API_URL}/api/users/profile`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ bio, profilePic }),
-      });
+      const { data } = await api.put('/api/users/profile', { bio, profilePic });
+      toast.success("Profile updated successfully!");
+      const srvUser = data.user || data;
+      const updatedUser = {
+        ...storedUser,
+        _id: srvUser._id || storedUser._id,
+        username: srvUser.username || storedUser.username,
+        profilePic: srvUser.profilePic || profilePic || storedUser.profilePic,
+        bio: srvUser.bio !== undefined ? srvUser.bio : bio,
+      };
 
-      const data = await response.json();
-
-      if (response.ok) {
-        toast.success("Profile updated successfully!");
-        const updatedUser = {
-          ...storedUser,
-          username: data.username || storedUser.username,
-          profilePic: data.profilePic || profilePic,
-          bio: data.bio || bio
-        };
-
-        localStorage.setItem('user', JSON.stringify(updatedUser));
-        window.dispatchEvent(new CustomEvent('userUpdated', { detail: updatedUser }));
-        navigate("/home", { replace: true });
-      } else {
-        // 3. UPGRADE ALERT TO TOAST
-        toast.error(data.error || "Failed to update profile.");
-      }
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      window.dispatchEvent(new CustomEvent('userUpdated', { detail: updatedUser }));
+      navigate("/home", { replace: true });
     } catch (error) {
       console.error("Profile update error:", error);
-      // 3. UPGRADE ALERT TO TOAST
-      toast.error("An error occurred while updating your profile.");
+      toast.error(error.response?.data?.error || "An error occurred while updating your profile.");
     }
   };
 
@@ -105,10 +86,7 @@ function ProfileSetup() {
   return (
     <div className="profile-setup-wrapper">
       <Background />
-      {/* 
-        A ToastContainer is not strictly needed here if App.js or another
-        parent already has one, but it doesn't hurt to include it for standalone use.
-      */}
+      <ToastContainer position="top-center" theme="dark" />
       <div className="profile-setup-container container">
         <h2 className="profile-setup-head-text">Complete Your Profile</h2>
 
@@ -147,10 +125,10 @@ function ProfileSetup() {
               placeholder="Add a bio (optional)"
               rows="4"
               aria-label="Profile bio"
-              maxLength="500"
+              maxLength="200"
             />
             <div className="bio-character-count">
-              {bio.length}/500
+              {bio.length}/200
             </div>
           </div>
 

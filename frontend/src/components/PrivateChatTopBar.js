@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { FaUserCircle } from 'react-icons/fa';
-import axios from 'axios';
 import ChatDropdownMenu from './ChatDropdownMenu';
 import ConfirmationModal from './ConfirmationModal';
 import PrivateProfileModal from './PrivateProfileModal';
 import '../styles/ChatScreen.css';
+import { api, resolveMediaUrl } from '../services/apiClient';
+import realtimeClient from '../services/realtimeClient';
 
-// Add onBlockSuccess to the component's props
-function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
+function PrivateChatTopBar({ activeChat, socket, onBlockSuccess, onClearSuccess }) {
+    const rt = socket || realtimeClient;
     const [user, setUser] = useState(null);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [showClearChatConfirm, setShowClearChatConfirm] = useState(false);
@@ -17,23 +18,14 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
 
     useEffect(() => {
         const fetchUserData = async () => {
-            // A check to ensure we don't try to fetch data if the user object is already in activeChat
             if (activeChat.otherParticipant) {
                 setUser(activeChat.otherParticipant);
                 return;
             }
-
-            // Fallback to fetch if not provided
             try {
-                const response = await axios.get(
-                    `${process.env.REACT_APP_API_URL}/api/chat/${activeChat.chatId}/other-participant`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${localStorage.getItem('token')}`
-                        }
-                    }
-                );
+                const response = await api.get(`/api/chat/${activeChat.chatId}/other-participant`);
                 setUser(response.data);
+                setIsMuted(Boolean(response.data?.isMuted));
             } catch (error) {
                 console.error('Error fetching user data:', error);
             }
@@ -44,15 +36,30 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
         }
     }, [activeChat]);
 
+    useEffect(() => {
+        if (!user?._id) return undefined;
+        return rt.on('presenceUpdate', ({ userId, status }) => {
+            if (userId === user._id) {
+                setUser((prev) => (prev ? { ...prev, status: status || 'offline' } : prev));
+            }
+        });
+    }, [rt, user?._id]);
+
     const handleVisitProfile = () => {
         setShowProfileModal(true);
         setIsDropdownOpen(false);
     };
 
-    const handleMuteNotifications = () => {
-        setIsMuted(!isMuted);
-        // TODO: Implement mute notifications functionality
+    const handleMuteNotifications = async () => {
+        const nextMuted = !isMuted;
+        setIsMuted(nextMuted);
         setIsDropdownOpen(false);
+        try {
+            await api.put(`/api/chat/${activeChat.chatId}/settings`, { muteNotifications: nextMuted });
+        } catch (error) {
+            console.error('Error updating mute setting:', error);
+            setIsMuted(!nextMuted);
+        }
     };
 
     const handleClearChat = () => {
@@ -67,55 +74,32 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
 
     const handleConfirmClearChat = async () => {
         try {
-            await axios.delete(
-                `${process.env.REACT_APP_API_URL}/api/chat/${activeChat.chatId}/messages`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
-            // TODO: Update UI to reflect cleared chat
+            await api.delete(`/api/chat/${activeChat.chatId}/messages`);
+            if (onClearSuccess) {
+                onClearSuccess();
+            }
         } catch (error) {
             console.error('Error clearing chat:', error);
+        } finally {
+            setShowClearChatConfirm(false);
         }
-        setShowClearChatConfirm(false);
     };
 
-    // --- UPDATED FUNCTION ---
     const handleConfirmBlockUser = async () => {
-        // Ensure user data is available before proceeding
         if (!user?._id) {
             alert('Cannot block user: User information is missing.');
             setShowBlockConfirm(false);
             return;
         }
-
         try {
-            // Make the API call to the block user endpoint
-            await axios.post(
-                `${process.env.REACT_APP_API_URL}/api/users/block/${user._id}`,
-                {}, // Body is empty as per the controller
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
-
-            // On success, call the callback from the parent component
-            // This allows the parent to remove the chat from the list and close the window
+            await api.post(`/api/users/block/${user._id}`, {});
             if (onBlockSuccess) {
                 onBlockSuccess(user._id, activeChat.chatId);
             }
-
         } catch (error) {
             console.error('Error blocking user:', error);
-            // Display a specific error from the backend, or a generic one
-            const errorMessage = error.response?.data?.error || 'An unexpected error occurred. Please try again.';
-            alert(errorMessage); // Using alert for simplicity, a toast notification is better UX
+            alert(error.response?.data?.error || 'An unexpected error occurred. Please try again.');
         } finally {
-            // Always close the confirmation modal
             setShowBlockConfirm(false);
         }
     };
@@ -127,7 +111,7 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
             <div className="chat-info">
                 {user.profilePic ? (
                     <img
-                        src={user.profilePic}
+                        src={resolveMediaUrl(user.profilePic)}
                         alt={`${user.username}'s avatar`}
                         className="chat-avatar"
                     />
@@ -139,7 +123,7 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
                 <div className="user-status-info">
                     <span className="chat-partner-name">{user.username}</span>
                     <div className="user-status-row">
-                        <span className="user-status-text">{user.status}</span>
+                        <span className="user-status-text">{user.status || 'offline'}</span>
                     </div>
                 </div>
             </div>
@@ -163,6 +147,16 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
             </div>
 
             <ConfirmationModal
+                isOpen={showClearChatConfirm}
+                message="Are you sure you want to clear all messages in this chat for yourself?"
+                onConfirm={handleConfirmClearChat}
+                onClose={() => setShowClearChatConfirm(false)}
+                onCancel={() => setShowClearChatConfirm(false)}
+                confirmText="Clear Chat"
+                cancelText="Cancel"
+            />
+
+            <ConfirmationModal
                 isOpen={showBlockConfirm}
                 message={`Are you sure to block ${user.username}? You'll not be able to communicate with them.`}
                 onConfirm={handleConfirmBlockUser}
@@ -177,7 +171,7 @@ function PrivateChatTopBar({ activeChat, onBlockSuccess }) {
                     user={user}
                     chatId={activeChat.chatId}
                     isMuted={isMuted}
-                    onMuteToggle={() => setIsMuted((m) => !m)}
+                    onMuteToggle={handleMuteNotifications}
                     onClose={() => setShowProfileModal(false)}
                 />
             )}

@@ -31,8 +31,8 @@ self.addEventListener('push', e => {
         console.log('[SW] App is not focused. Showing system notification.');
         return self.registration.showNotification(data.title, {
             body: data.body,
-            icon: data.icon || '/logo192.png',
-            badge: data.badge || '/logo192.png',
+            icon: data.icon || '/icon.png',
+            badge: data.badge || '/icon.png',
             data: data.data
         });
     });

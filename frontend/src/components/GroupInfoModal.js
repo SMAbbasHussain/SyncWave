@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { FaUsers, FaUser, FaEnvelope, FaVolumeMute, FaVolumeUp, FaUserCircle, FaEdit, FaCheck, FaTimes, FaCrown } from 'react-icons/fa';
 import ConfirmationModal from './ConfirmationModal';
 import '../styles/GroupInfoModal.css';
+import { api, resolveMediaUrl } from '../services/apiClient';
 
-function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, setReload }) {
+function GroupInfoModal({ group, onClose, onLeaveSuccess, isMuted, onMuteToggle, currentUserId, setReload }) {
     const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
     const [leaveLoading, setLeaveLoading] = useState(false);
     const [leaveError, setLeaveError] = useState('');
@@ -12,155 +13,58 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
     const [newGroupName, setNewGroupName] = useState(group.name);
     const [isEditingDescription, setIsEditingDescription] = useState(false);
     const [newGroupDescription, setNewGroupDescription] = useState(group.description || '');
-    const [newGroupImage, setNewGroupImage] = useState(group.photo || '');
+    const [newGroupImage, setNewGroupImage] = useState(resolveMediaUrl(group.photo || ''));
 
     const [showTransferAdminConfirm, setShowTransferAdminConfirm] = useState(false);
     const [selectedMemberToAdmin, setSelectedMemberToAdmin] = useState(null);
     const [transferAdminLoading, setTransferAdminLoading] = useState(false);
     const [transferAdminError, setTransferAdminError] = useState('');
 
-    const adminUsers = group.members?.filter(member => member.role === 'admin') || [];
-
-    const isAdmin = adminUsers.some(admin => admin.userId._id === currentUserId);
+    const adminUsers = group.members?.filter((member) => member.role === 'admin') || [];
+    const isAdmin = adminUsers.some((admin) => admin.userId?._id === currentUserId);
     const members = group.members || [];
     const groupBio = group.description || 'No group description provided.';
 
-
-    // Handlers for editable fields
     const handleImageChange = async (e) => {
         const file = e.target.files[0];
+        if (!file) return;
 
-        let photoData = null;
-
-        if (file) {
+        try {
             const reader = new FileReader();
-            photoData = await new Promise((resolve, reject) => {
+            const photoData = await new Promise((resolve, reject) => {
                 reader.onload = () => {
-                    resolve(reader.result); setNewGroupImage(reader.result);
-                }
+                    setNewGroupImage(reader.result);
+                    resolve(reader.result);
+                };
                 reader.onerror = reject;
                 reader.readAsDataURL(file);
             });
 
-
-
-
-            try {
-                const token = localStorage.getItem('token');
-
-                // If there's a photo file, convert it to base64
-
-
-                const payload = {
-
-                    photo: photoData
-                };
-                const response = await fetch(`${process.env.REACT_APP_API_URL}/api/groups/${group._id}`, {
-                    method: 'PUT',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${token}`,
-                    },
-                    body: JSON.stringify(payload),
-                });
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(data.message || 'Failed to update profile pic');
-                }
-
-                setReload(prev => !prev);
-
-            } catch (error) {
-                console.error('Error updating profile:', error.message);
-                alert('Error updating profile: ' + error.message);
-            }
-
-        } else {
-            alert("Add an image first !")
-            return;
+            await api.put(`/api/groups/${group._id}`, { photo: photoData });
+            setReload((prev) => !prev);
+        } catch (error) {
+            console.error('Error updating group photo:', error);
+            alert('Error updating group photo: ' + (error.response?.data?.error || error.message));
         }
-
     };
 
     const handleNameSave = async () => {
-        // TODO: Call backend API to update group name
-        //   console.log('Saving new group name:', newGroupName);
-
         try {
-            const token = localStorage.getItem('token');
-
-            // If there's a photo file, convert it to base64
-
-
-            const payload = {
-
-                name: newGroupName
-            };
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/groups/${group._id}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify(payload),
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.message || 'Failed to update profile pic');
-            }
-
+            await api.put(`/api/groups/${group._id}`, { name: newGroupName });
             setIsEditingName(false);
-            setReload(prev => !prev);
-
-
-
+            setReload((prev) => !prev);
         } catch (error) {
-            console.error('Error updating profile:', error.message);
-            alert('Error updating profile: ' + error.message);
+            alert('Error updating group name: ' + (error.response?.data?.error || error.message));
         }
     };
 
     const handleDescriptionSave = async () => {
-        // TODO: Call backend API to update group description
-        // console.log('Saving new group description:', newGroupDescription);
-
         try {
-            const token = localStorage.getItem('token');
-
-            // If there's a photo file, convert it to base64
-
-
-            const payload = {
-
-                description: newGroupDescription
-            };
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/groups/${group._id}`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify(payload),
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.message || 'Failed to update profile pic');
-            }
-
+            await api.put(`/api/groups/${group._id}`, { description: newGroupDescription });
             setIsEditingDescription(false);
-            setReload(prev => !prev);
-
-
-
+            setReload((prev) => !prev);
         } catch (error) {
-            console.error('Error updating profile:', error.message);
-            alert('Error updating profile: ' + error.message);
+            alert('Error updating group description: ' + (error.response?.data?.error || error.message));
         }
     };
 
@@ -168,18 +72,15 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
         setLeaveLoading(true);
         setLeaveError('');
         try {
-            // Replace with actual API call to leave group
-            await fetch(`${process.env.REACT_APP_API_URL}/api/groups/${group._id}/leave`, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`,
-                },
-            });
+            await api.post(`/api/groups/${group._id}/leave`, {});
             setShowLeaveConfirm(false);
-            onClose(); // Close modal after leaving
-            // Potentially redirect or update UI to reflect leaving the group
+            onClose();
+            if (onLeaveSuccess) {
+                onLeaveSuccess(group._id);
+            }
         } catch (err) {
-            setLeaveError(err.message);
+            setLeaveError(err.response?.data?.error || err.message || 'Failed to leave group.');
+            setShowLeaveConfirm(false);
         } finally {
             setLeaveLoading(false);
         }
@@ -192,52 +93,29 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
 
     const handleConfirmTransferAdmin = async () => {
         if (!selectedMemberToAdmin) return;
-
         setTransferAdminLoading(true);
         setTransferAdminError('');
         try {
-            // TODO: Call backend API to transfer admin rights
-            console.log(`Transferring admin rights to: ${selectedMemberToAdmin.userId.username}`);
-            const token = localStorage.getItem('token');
-
-            // If there's a photo file, convert it to base64
-
-
-            const payload = {
-
-                userId: selectedMemberToAdmin.userId._id
-            };
-            const response = await fetch(`${process.env.REACT_APP_API_URL}/api/groups/${group._id}/members/role`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify(payload),
+            await api.put(`/api/groups/${group._id}/members/role`, {
+                userId: selectedMemberToAdmin.userId._id,
+                role: 'admin',
+                transferAdmin: true,
             });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.message || 'Failed to update profile pic');
-            }
             setShowTransferAdminConfirm(false);
-
-            onClose(); // Close modal, parent component should refresh group data
+            setReload((prev) => !prev);
+            onClose();
         } catch (err) {
-            setTransferAdminError('Failed to transfer admin rights.');
-            console.error('Error transferring admin rights:', err);
+            setTransferAdminError(err.response?.data?.error || 'Failed to transfer admin rights.');
+            setShowTransferAdminConfirm(false);
         } finally {
             setTransferAdminLoading(false);
         }
     };
 
-
     return (
         <div className="group-info-modal-overlay" onClick={onClose}>
-            <div className="group-info-modal" onClick={e => e.stopPropagation()}>
+            <div className="group-info-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="group-modal-main">
-                    {/* Top Section: Group Icon, Name, Admin Info */}
                     <div className="group-modal-main-top">
                         <div className="group-modal-image-section">
                             {isAdmin && (
@@ -274,7 +152,7 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                                         <div className="group-modal-name">{newGroupName}</div>
                                     )}
                                     {isAdmin && (
-                                        <button className="edit-button" onClick={() => isEditingName ? handleNameSave() : setIsEditingName(true)}>
+                                        <button className="edit-button" onClick={() => (isEditingName ? handleNameSave() : setIsEditingName(true))}>
                                             {isEditingName ? <FaCheck /> : <FaEdit />}
                                         </button>
                                     )}
@@ -290,32 +168,23 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                                             <div className="group-modal-admin-username">
                                                 <FaUser /> Admin: {admin.userId.username} {admin.userId._id === currentUserId && "(You)"}
                                             </div>
-                                            <div className="group-modal-admin-email">
-                                                <FaEnvelope /> {admin.userId.email}
-                                            </div>
+                                            {admin.userId.email && (
+                                                <div className="group-modal-admin-email">
+                                                    <FaEnvelope /> {admin.userId.email}
+                                                </div>
+                                            )}
                                         </div>
                                     ))
-                                ) : (
-                                    <div>
-                                        <div className="group-modal-admin-username">
-                                            <FaUser /> Admin: Admin User
-                                        </div>
-                                        <div className="group-modal-admin-email">
-                                            <FaEnvelope /> admin@example.com
-                                        </div>
-                                    </div>
-                                )}
-
+                                ) : null}
                             </div>
                         </div>
                     </div>
 
-                    {/* Bio Section */}
                     <div className="group-modal-bio-section">
                         <div className="group-modal-bio-label">
                             Description
                             {isAdmin && (
-                                <button className="edit-button" onClick={() => isEditingDescription ? handleDescriptionSave() : setIsEditingDescription(true)}>
+                                <button className="edit-button" onClick={() => (isEditingDescription ? handleDescriptionSave() : setIsEditingDescription(true))}>
                                     {isEditingDescription ? <FaCheck /> : <FaEdit />}
                                 </button>
                             )}
@@ -333,17 +202,15 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                                 rows="3"
                             />
                         ) : (
-                            <div className="group-modal-bio">{newGroupDescription}</div>
+                            <div className="group-modal-bio">{newGroupDescription || groupBio}</div>
                         )}
                     </div>
 
-                    {/* Mute Toggle */}
                     <div className="group-modal-mute-toggle">
                         <span className="mute-label">
                             {isMuted ? <><FaVolumeMute /> <span className="mute-text">Mute Notifications</span></> : <><FaVolumeUp /> <span className="mute-text">Unmute Notifications</span></>}
                         </span>
                         <label className="toggle-switch">
-
                             <input
                                 type="checkbox"
                                 checked={isMuted}
@@ -351,17 +218,16 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                             />
                             <span className="slider round"></span>
                         </label>
-
                     </div>
 
-                    {/* Members List */}
                     <div className="group-modal-members-section">
                         <div className="group-modal-members-label">Members ({members.length})</div>
+                        {transferAdminError && <div className="group-modal-leave-error">{transferAdminError}</div>}
                         <div className="group-modal-members-list">
-                            {members.map(member => (
+                            {members.map((member) => (
                                 <div key={member.userId._id} className="group-modal-member-item">
                                     {member.userId.profilePic ? (
-                                        <img src={member.userId.profilePic} alt={member.username} className="member-avatar" />
+                                        <img src={resolveMediaUrl(member.userId.profilePic)} alt={member.userId.username} className="member-avatar" />
                                     ) : (
                                         <div className="member-avatar placeholder"><FaUserCircle /></div>
                                     )}
@@ -381,10 +247,8 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                     </div>
                 </div>
 
-                {/* Separator */}
                 <div className="group-modal-separator" />
 
-                {/* Leave Group Section */}
                 <div className="group-modal-leave-section">
                     <button
                         className="group-modal-action-btn block"
@@ -399,7 +263,6 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                     {leaveError && <div className="group-modal-leave-error">{leaveError}</div>}
                 </div>
 
-                {/* Confirmation Modal for Leave Group */}
                 <ConfirmationModal
                     isOpen={showLeaveConfirm}
                     message={`Are you sure you want to leave "${group.name}"?`}
@@ -410,11 +273,10 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                     cancelText="Cancel"
                 />
 
-                {/* Confirmation Modal for Transfer Admin */}
                 {selectedMemberToAdmin && (
                     <ConfirmationModal
                         isOpen={showTransferAdminConfirm}
-                        message={`Are you sure making ${selectedMemberToAdmin.username} Admin? You'll lose Admin access.`}
+                        message={`Are you sure you want to make ${selectedMemberToAdmin.userId?.username} Admin? You'll transfer Admin access.`}
                         onConfirm={handleConfirmTransferAdmin}
                         onClose={() => setShowTransferAdminConfirm(false)}
                         onCancel={() => setShowTransferAdminConfirm(false)}
@@ -423,7 +285,6 @@ function GroupInfoModal({ group, onClose, isMuted, onMuteToggle, currentUserId, 
                     />
                 )}
 
-                {/* Close button */}
                 <button className="group-modal-close-btn" onClick={onClose}>&times;</button>
             </div>
         </div>

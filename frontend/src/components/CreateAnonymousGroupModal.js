@@ -1,8 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { FaImage, FaTimes } from 'react-icons/fa';
+import { FaImage } from 'react-icons/fa';
 import '../styles/CreateAnonymousGroupModal.css';
-import { IoMdAdd } from 'react-icons/io';
-import { IoClose } from 'react-icons/io5';
 import { IoIosArrowDown } from 'react-icons/io';
 
 const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
@@ -10,7 +8,6 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
     const [groupDescription, setGroupDescription] = useState('');
     const [groupImage, setGroupImage] = useState(null);
     const [selectedCategory, setSelectedCategory] = useState('');
-    const [showCategoryDropdown, setShowCategoryDropdown] = useState(false);
     const [isCategoryOpen, setIsCategoryOpen] = useState(false);
     const modalRef = useRef(null);
     const fileInputRef = useRef(null);
@@ -54,7 +51,6 @@ const CreateAnonymousGroupModal = ({ isOpen, onClose, onCreateGroup }) => {
         setGroupDescription('');
         setGroupImage(null);
         setSelectedCategory('');
-        setShowCategoryDropdown(false);
         setIsCategoryOpen(false);
         onClose();
     };

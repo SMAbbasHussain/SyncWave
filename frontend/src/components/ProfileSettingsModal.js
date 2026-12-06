@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FaCamera, FaUser, FaCheck, FaTimes, FaEdit } from 'react-icons/fa';
+import { FaUser, FaEdit } from 'react-icons/fa';
+import { resolveMediaUrl } from '../services/apiClient';
 import '../styles/ProfileSettingsModal.css';
 
 const ProfileSettingsModal = ({
@@ -12,7 +13,7 @@ const ProfileSettingsModal = ({
     const [editedUsername, setEditedUsername] = useState(user?.username || '');
     const [editedBio, setEditedBio] = useState(user?.bio || '');
     const [profileImageFile, setProfileImageFile] = useState(null);
-    const [profileImagePreview, setProfileImagePreview] = useState(user?.profilePic || '');
+    const [profileImagePreview, setProfileImagePreview] = useState(resolveMediaUrl(user?.profilePic || ''));
     const [showOnlineStatus, setShowOnlineStatus] = useState(user?.status === 'online');
 
     const usernameInputRef = useRef(null);
@@ -23,7 +24,7 @@ const ProfileSettingsModal = ({
         if (user) {
             setEditedUsername(user.username || '');
             setEditedBio(user.bio || '');
-            setProfileImagePreview(user.profilePic || '');
+            setProfileImagePreview(resolveMediaUrl(user.profilePic || ''));
             setShowOnlineStatus(user.status === 'online');
         }
     }, [user]);
