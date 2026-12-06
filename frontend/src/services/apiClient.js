@@ -2,8 +2,17 @@ import axios from 'axios';
 import { getCachedEntry, setCachedEntry, clearAllCaches } from './localCache';
 
 function normalizeBaseURL(raw) {
-  const base = (raw || 'http://localhost:5000').trim().replace(/\/+$/, '');
-  return base.endsWith('/api') ? base.slice(0, -4) : base;
+  if (raw && raw.trim()) {
+    const base = raw.trim().replace(/\/+$/, '');
+    return base.endsWith('/api') ? base.slice(0, -4) : base;
+  }
+  if (typeof window !== 'undefined' && window.location && window.location.origin) {
+    const { port, origin } = window.location;
+    if (port && port !== '3000' && origin.startsWith('http')) {
+      return origin.replace(/\/+$/, '');
+    }
+  }
+  return 'http://localhost:5000';
 }
 
 export const API_BASE_URL = normalizeBaseURL(process.env.REACT_APP_API_URL);

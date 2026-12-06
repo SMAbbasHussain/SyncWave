@@ -11,7 +11,7 @@
   width: clamp(320px, 32vw, 480px) !important;
   min-height: clamp(420px, 55vh, 550px) !important;
   height: auto !important;
-  backdrop-filter: blur(1000px);
+  backdrop-filter: blur(24px);
   border-radius: 12px;
   padding: clamp(15px, 1vh, 25px) clamp(30px, 4vw, 50px);
   display: flex;

@@ -11,7 +11,7 @@
   top: 0 !important;
   left: 0 !important;
   overflow: hidden;
-  flex-grow: none;
+  flex-grow: 0;
 }
 
 .left-sidebar {
@@ -54,7 +54,7 @@
   box-shadow: 0 0 50px rgba(0, 255, 255, 0.1);
   border: 1px solid rgba(0, 119, 255, 0.2);
   background: linear-gradient(to right, rgba(1, 10, 29, 0.9) 0%, rgba(3, 1, 29, 0.8) 30%, rgba(2, 1, 29, 0.5) 60%, rgba(4, 3, 23, 0.2) 100%);
-  backdrop-filter: blur(1000px);
+  backdrop-filter: blur(24px);
   flex-grow: 1;
   position: relative;
   z-index: 1;
