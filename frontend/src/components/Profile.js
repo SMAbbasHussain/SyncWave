@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { FaChevronDown, FaCog, FaSignOutAlt, FaUser, FaPlus } from "react-icons/fa";
 import "../styles/Profile.css";
 import ProfileSettingsModal from './ProfileSettingsModal';

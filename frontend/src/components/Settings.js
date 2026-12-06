@@ -3,7 +3,7 @@ import { FaUser, FaComments, FaSignOutAlt, FaUnlock } from 'react-icons/fa';
 import '../styles/Settings.css';
 import ProfileSettingsModal from './ProfileSettingsModal';
 import ConfirmationModal from './ConfirmationModal';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { api, cachedGet, clearSessionAndCaches, resolveMediaUrl } from '../services/apiClient';
 import realtimeClient from '../services/realtimeClient';
 
