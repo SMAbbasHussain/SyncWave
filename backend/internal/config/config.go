@@ -19,6 +19,7 @@ type Config struct {
 	Env                string
 	DBPath             string
 	UploadDir          string
+	StaticDir          string
 	JWTSecret          string
 	TokenTTL           time.Duration
 	ClientURLs         []string
@@ -52,6 +53,7 @@ func Load(envPaths ...string) (*Config, error) {
 	dataDir := getEnv("DATA_DIR", "data")
 	dbPath := getEnv("DB_PATH", filepath.Join(dataDir, "syncwave.db"))
 	uploadDir := getEnv("UPLOAD_DIR", filepath.Join(dataDir, "uploads"))
+	staticDir := strings.TrimSpace(os.Getenv("STATIC_DIR"))
 
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if strings.TrimSpace(jwtSecret) == "" {
@@ -85,6 +87,7 @@ func Load(envPaths ...string) (*Config, error) {
 		Env:                getEnv("NODE_ENV", getEnv("APP_ENV", "development")),
 		DBPath:             dbPath,
 		UploadDir:          uploadDir,
+		StaticDir:          staticDir,
 		JWTSecret:          jwtSecret,
 		TokenTTL:           time.Duration(tokenHours) * time.Hour,
 		ClientURLs:         clientURLs,

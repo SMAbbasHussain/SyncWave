@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -159,6 +160,11 @@ func (s *Server) Handler() http.Handler {
 		middleware.WriteError(w, http.StatusNotFound, "Not Found")
 	})
 
+	// Optional single-binary local SPA serving when STATIC_DIR is configured
+	if s.cfg.StaticDir != "" {
+		mux.HandleFunc("/", s.handleSPAFallback)
+	}
+
 	// Wrap middleware stack (outermost executes first)
 	var h http.Handler = mux
 	h = stripTrailingSlash(h)
@@ -204,7 +210,32 @@ func (s *Server) handleServeUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox")
 	http.ServeFile(w, r, filepath.Join(s.media.Dir(), name))
+}
+
+func (s *Server) handleSPAFallback(w http.ResponseWriter, r *http.Request) {
+	cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	if cleanPath == "." || cleanPath == "" {
+		cleanPath = "index.html"
+	}
+	fullPath := filepath.Join(s.cfg.StaticDir, cleanPath)
+	// Ensure resolved path stays within StaticDir.
+	absBase, err1 := filepath.Abs(s.cfg.StaticDir)
+	absTarget, err2 := filepath.Abs(fullPath)
+	if err1 != nil || err2 != nil || !strings.HasPrefix(absTarget, absBase) {
+		http.NotFound(w, r)
+		return
+	}
+	if info, err := os.Stat(absTarget); err == nil && !info.IsDir() {
+		if strings.HasPrefix(r.URL.Path, "/static/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(w, r, absTarget)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepath.Join(absBase, "index.html"))
 }
 
 func (s *Server) invalidateUserCache(userID string) {

@@ -349,6 +349,58 @@ func TestEndToEnd_FullSyncWaveFlow(t *testing.T) {
 	_ = carolID
 }
 
+func TestSecurity_NonFriendInitBlockedAndExplicitStatusPreserved(t *testing.T) {
+	env := newTestEnv(t)
+	_, aliceTok := signupUser(t, env, "sec_alice", "sa@sync.local", "secret123")
+	bobID, _ := signupUser(t, env, "sec_bob", "sb@sync.local", "secret123")
+
+	// Non-friend cannot initialize chat (prevents PII enumeration via other-participant).
+	resp, _ := env.doJSON(t, http.MethodPost, "/api/chat/initialize", aliceTok, map[string]string{
+		"participantId": bobID,
+	})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-friend chat init, got %d", resp.StatusCode)
+	}
+
+	// Explicit "offline" status preference must be respected even while connected.
+	resp, _ = env.doJSON(t, http.MethodPut, "/api/users/profile", aliceTok, map[string]string{
+		"status": "offline",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("update status failed: %d", resp.StatusCode)
+	}
+	resp, raw := env.doJSON(t, http.MethodGet, "/api/users/me", aliceTok, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"status":"offline"`) {
+		t.Fatalf("expected explicit offline status preserved, got %d %s", resp.StatusCode, string(raw))
+	}
+
+	// Valid PNG avatar upload saves locally and serves with sandbox CSP + immutable cache.
+	tinyPNG := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAQ20AAAAAElFTkSuQmCC"
+	resp, raw = env.doJSON(t, http.MethodPut, "/api/users/profile", aliceTok, map[string]string{
+		"profilePic": tinyPNG,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("avatar upload failed: %d %s", resp.StatusCode, string(raw))
+	}
+	var profResp struct {
+		User struct {
+			ProfilePic string `json:"profilePic"`
+		} `json:"user"`
+	}
+	_ = json.Unmarshal(raw, &profResp)
+	if !strings.HasPrefix(profResp.User.ProfilePic, "/uploads/") {
+		t.Fatalf("expected /uploads/ URL, got %q", profResp.User.ProfilePic)
+	}
+	upResp, err := http.Get(env.srv.URL + profResp.User.ProfilePic)
+	if err != nil || upResp.StatusCode != http.StatusOK {
+		t.Fatalf("fetch uploaded avatar failed: %v %v", upResp, err)
+	}
+	upResp.Body.Close()
+	if !strings.Contains(upResp.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("expected sandbox CSP header on upload, got %q", upResp.Header.Get("Content-Security-Policy"))
+	}
+}
+
 func BenchmarkGetAllConversationsCached(b *testing.B) {
 	env := newTestEnv(b)
 	_, aliceTok := signupUser(b, env, "bench_alice", "ba@sync.local", "secret123")

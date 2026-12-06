@@ -52,6 +52,12 @@ func (s *Server) handleInitializeChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	friends, err := s.store.AreFriends(ctx, currentUserID, body.ParticipantID)
+	if err != nil || !friends {
+		middleware.WriteError(w, http.StatusForbidden, "You must be friends with this user to initialize a chat.")
+		return
+	}
+
 	chat, created, err := s.store.GetOrCreateChat(ctx, currentUserID, body.ParticipantID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

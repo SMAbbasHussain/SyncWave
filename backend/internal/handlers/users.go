@@ -11,11 +11,7 @@ import (
 	"syncwave/backend/internal/store"
 )
 
-func formatUserPayload(u *models.User, online bool) map[string]any {
-	status := u.Status
-	if online && status == "offline" {
-		status = "online"
-	}
+func formatUserPayload(u *models.User) map[string]any {
 	return map[string]any{
 		"_id":        u.ID,
 		"username":   u.Username,
@@ -23,7 +19,7 @@ func formatUserPayload(u *models.User, online bool) map[string]any {
 		"profilePic": u.ProfilePic,
 		"bio":        u.Bio,
 		"phoneNo":    u.PhoneNo,
-		"status":     status,
+		"status":     u.Status,
 		"lastSeen":   u.LastSeen,
 		"createdAt":  u.CreatedAt,
 		"updatedAt":  u.UpdatedAt,
@@ -55,7 +51,7 @@ func (s *Server) handleGetCurrentUser(w http.ResponseWriter, r *http.Request) {
 
 	resp := map[string]any{
 		"success": true,
-		"user":    formatUserPayload(user, s.hub.IsUserOnline(userID)),
+		"user":    formatUserPayload(user),
 	}
 	entry, err := middleware.EncodeCachedJSON(resp)
 	if err != nil {
@@ -149,7 +145,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
-		"user":    formatUserPayload(updated, false),
+		"user":    formatUserPayload(updated),
 	})
 }
 
@@ -183,7 +179,7 @@ func (s *Server) handleBlockUser(w http.ResponseWriter, r *http.Request) {
 	user, _ := s.store.GetUserByID(ctx, currentUserID)
 	var userPayload any
 	if user != nil {
-		userPayload = formatUserPayload(user, s.hub.IsUserOnline(currentUserID))
+		userPayload = formatUserPayload(user)
 	}
 
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
@@ -212,7 +208,7 @@ func (s *Server) handleUnblockUser(w http.ResponseWriter, r *http.Request) {
 	user, _ := s.store.GetUserByID(ctx, currentUserID)
 	var userPayload any
 	if user != nil {
-		userPayload = formatUserPayload(user, s.hub.IsUserOnline(currentUserID))
+		userPayload = formatUserPayload(user)
 	}
 
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
