@@ -37,7 +37,18 @@ const httpServer = createServer(app);
 
 // Enhanced security middleware
 app.use(helmet());
-app.use(mongoSanitize());
+app.use((req, res, next) => {
+  if (req.body && typeof req.body === 'object') {
+    mongoSanitize.sanitize(req.body);
+  }
+  if (req.params && typeof req.params === 'object') {
+    mongoSanitize.sanitize(req.params);
+  }
+  if (req.query && typeof req.query === 'object') {
+    mongoSanitize.sanitize(req.query);
+  }
+  next();
+});
 app.use(cors({
   origin: process.env.CLIENT_URLS ? process.env.CLIENT_URLS.split(',') : 'http://localhost:3000',
   credentials: true,
@@ -104,8 +115,6 @@ const io = new Server(httpServer, {
 // Database connection with retry logic
 const connectWithRetry = () => {
   mongoose.connect(process.env.MONGODB_URI, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
     autoIndex: process.env.NODE_ENV !== 'production'
   })
   .then(() => console.log('✅ Connected to MongoDB'))
@@ -139,7 +148,7 @@ app.get('/api/health', (req, res) => {
 });
 
 // 404 handler
-app.use('*', (req, res) => {
+app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });
 });
 
