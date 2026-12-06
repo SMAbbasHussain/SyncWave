@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { FaUsers } from 'react-icons/fa';
-import axios from 'axios';
 import ChatDropdownMenu from './ChatDropdownMenu';
 import ConfirmationModal from './ConfirmationModal';
 import GroupInfoModal from './GroupInfoModal';
 import '../styles/ChatScreen.css';
+import { api, resolveMediaUrl } from '../services/apiClient';
 
-// Add onLeaveSuccess to the component's props
-function GroupChatTopBar({ groupId, onLeaveSuccess }) {
+function GroupChatTopBar({ groupId, onLeaveSuccess, onClearSuccess }) {
     const [group, setGroup] = useState(null);
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [showClearChatConfirm, setShowClearChatConfirm] = useState(false);
@@ -16,21 +15,22 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
     const [showGroupInfoModal, setShowGroupInfoModal] = useState(false);
     const [reload, setReload] = useState(false);
 
-
-    const currentUserId = JSON.parse(localStorage.getItem('user'))._id; // Retrieve current user ID
+    const currentUserId = (() => {
+        try {
+            return JSON.parse(localStorage.getItem('user'))?._id || null;
+        } catch {
+            return null;
+        }
+    })();
 
     useEffect(() => {
         const fetchGroupData = async () => {
             try {
-                const response = await axios.get(
-                    `${process.env.REACT_APP_API_URL}/api/groups/${groupId}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${localStorage.getItem('token')}`
-                        }
-                    }
-                );
-                setGroup(response.data);
+                const response = await api.get(`/api/groups/${groupId}`);
+                const data = response.data;
+                setGroup(data);
+                const myMember = data?.members?.find((m) => m.userId?._id === currentUserId);
+                setIsMuted(Boolean(myMember?.muted));
             } catch (error) {
                 console.error('Error fetching group data:', error);
             }
@@ -39,17 +39,26 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
         if (groupId) {
             fetchGroupData();
         }
-    }, [groupId, reload]);
+    }, [groupId, reload, currentUserId]);
 
     const handleViewGroupInfo = () => {
         setShowGroupInfoModal(true);
         setIsDropdownOpen(false);
     };
 
-    const handleMuteNotifications = () => {
-        // TODO: Implement mute notifications functionality
-        setIsMuted(!isMuted);
+    const handleMuteNotifications = async () => {
+        const prev = isMuted;
+        setIsMuted(!prev);
         setIsDropdownOpen(false);
+        try {
+            const { data } = await api.put(`/api/groups/${groupId}/mute`, { scope: 'self' });
+            if (typeof data?.isMuted === 'boolean') {
+                setIsMuted(data.isMuted);
+            }
+        } catch (error) {
+            console.error('Error toggling group mute:', error);
+            setIsMuted(prev);
+        }
     };
 
     const handleClearChat = () => {
@@ -64,49 +73,25 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
 
     const handleConfirmClearChat = async () => {
         try {
-            await axios.delete(
-                `${process.env.REACT_APP_API_URL}/api/groups/${groupId}/messages`,
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
-            // TODO: Update UI to reflect cleared chat
+            await api.delete(`/api/groups/${groupId}/messages`);
+            if (onClearSuccess) onClearSuccess();
         } catch (error) {
             console.error('Error clearing group chat:', error);
+        } finally {
+            setShowClearChatConfirm(false);
         }
-        setShowClearChatConfirm(false);
     };
 
-    // --- UPDATED FUNCTION ---
     const handleConfirmLeaveGroup = async () => {
         try {
-            // The API call is correct. We send a POST request with an empty body.
-            await axios.post(
-                `${process.env.REACT_APP_API_URL}/api/groups/${groupId}/leave`,
-                {}, // The backend gets the user ID from the token, so the body is empty
-                {
-                    headers: {
-                        Authorization: `Bearer ${localStorage.getItem('token')}`
-                    }
-                }
-            );
-
-            // On success, call the callback function passed from the parent component.
-            // This lets the parent know it should remove this group from the chat list.
+            await api.post(`/api/groups/${groupId}/leave`, {});
             if (onLeaveSuccess) {
                 onLeaveSuccess(groupId);
             }
         } catch (error) {
             console.error('Error leaving group:', error);
-
-            // Display the specific error message from the backend (e.g., "You are the last admin...")
-            // Or show a generic message if the specific one isn't available.
-            const errorMessage = error.response?.data?.error || 'An unexpected error occurred. Please try again.';
-            alert(errorMessage); // Using alert for simplicity. A toast notification would be better UX.
+            alert(error.response?.data?.error || 'An unexpected error occurred. Please try again.');
         } finally {
-            // Ensure the confirmation modal always closes, whether the action succeeded or failed.
             setShowLeaveGroupConfirm(false);
         }
     };
@@ -117,7 +102,7 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
         <div className="chat-screen-top-bar-content">
             <div className="chat-info">
                 {group.photo ? (
-                    <img src={group.photo} alt={`${group.name}'s avatar`} className="chat-avatar" />
+                    <img src={resolveMediaUrl(group.photo)} alt={`${group.name}'s avatar`} className="chat-avatar" />
                 ) : (
                     <div className="chat-avatar-icon-container">
                         <FaUsers className="chat-avatar-icon" />
@@ -148,6 +133,16 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
             </div>
 
             <ConfirmationModal
+                isOpen={showClearChatConfirm}
+                message="Are you sure you want to clear all messages in this group chat for yourself?"
+                onConfirm={handleConfirmClearChat}
+                onClose={() => setShowClearChatConfirm(false)}
+                onCancel={() => setShowClearChatConfirm(false)}
+                confirmText="Clear Chat"
+                cancelText="Cancel"
+            />
+
+            <ConfirmationModal
                 isOpen={showLeaveGroupConfirm}
                 message={`Are you sure you want to leave "${group.name}"? You will no longer receive messages.`}
                 onConfirm={handleConfirmLeaveGroup}
@@ -161,6 +156,7 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
                 <GroupInfoModal
                     group={group}
                     onClose={() => setShowGroupInfoModal(false)}
+                    onLeaveSuccess={onLeaveSuccess}
                     isMuted={isMuted}
                     onMuteToggle={handleMuteNotifications}
                     currentUserId={currentUserId}
@@ -171,4 +167,4 @@ function GroupChatTopBar({ groupId, onLeaveSuccess }) {
     );
 }
 
-export default GroupChatTopBar; 
+export default GroupChatTopBar;

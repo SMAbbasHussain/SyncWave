@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { FaChevronDown, FaCog, FaMoon, FaSignOutAlt, FaUser, FaPlus } from "react-icons/fa";
+import { FaChevronDown, FaCog, FaSignOutAlt, FaUser, FaPlus } from "react-icons/fa";
 import "../styles/Profile.css";
 import ProfileSettingsModal from './ProfileSettingsModal';
+import { api, cachedGet, clearSessionAndCaches, resolveMediaUrl } from "../services/apiClient";
+import { invalidateCacheKey } from "../services/localCache";
+import realtimeClient from "../services/realtimeClient";
 
 function Profile() {
     const [showDropdown, setShowDropdown] = useState(false);
@@ -14,111 +16,115 @@ function Profile() {
     const profileRef = useRef(null);
     const heartbeatInterval = useRef(null);
     const navigate = useNavigate();
-    const [reload,setReload] = useState(false);
+    const [reload, setReload] = useState(false);
     const [showProfileSettingsModal, setShowProfileSettingsModal] = useState(false);
 
-    const sendHeartbeat = async () => {
+    const handleLogout = useCallback(async () => {
+        if (heartbeatInterval.current) {
+            clearInterval(heartbeatInterval.current);
+        }
+
+        try {
+            if ('serviceWorker' in navigator && 'PushManager' in window) {
+                const registration = await navigator.serviceWorker.ready;
+                const subscription = await registration.pushManager.getSubscription();
+                if (subscription) {
+                    await api.post('/api/notifications/unsubscribe', { endpoint: subscription.endpoint });
+                    await subscription.unsubscribe();
+                }
+            }
+        } catch {
+            // Proceed with logout even if push unsubscribe fails
+        } finally {
+            try {
+                await api.get('/api/auth/logout');
+            } catch {
+                // Proceed with local cleanup
+            }
+            realtimeClient.disconnect();
+            await clearSessionAndCaches();
+            setUser(null);
+            setUserStatus('offline');
+            window.location.href = '/login';
+        }
+    }, []);
+
+    const sendHeartbeat = useCallback(async () => {
         try {
             const token = localStorage.getItem('token');
-            if (token && user) {
-                await axios.patch(
-                    `${process.env.REACT_APP_API_URL}/api/users/heartbeat`,
-                    {},
-                    {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    }
-                );
+            if (token) {
+                await api.patch('/api/users/heartbeat', {});
             }
         } catch (error) {
-            console.error("Heartbeat failed:", error);
             if (error.response?.status === 401) {
                 handleLogout();
             }
         }
-    };
+    }, [handleLogout]);
 
     useEffect(() => {
-       const loadUserData = async () => {
-    try {
-        const token = localStorage.getItem('token');
-        if (!token) {
-            setLoading(false);
-            return;
-        }
-
-        // 🔥 Always fetch from server if reload is true
-        if (!reload) {
-            const storedUser = localStorage.getItem('user');
-            if (storedUser) {
-                const parsedUser = JSON.parse(storedUser);
-                if (parsedUser.username && parsedUser.email) {
-                    setUser(parsedUser);
-                    setUserStatus(parsedUser.status || 'online');
-                    setLoading(false);
-
-                    if (parsedUser.isLoggedIn) {
-                        startHeartbeat();
-                    }
-                    return;
-                }
-            }
-        }
-
-        // ✅ Fetch latest user from backend
-        const response = await axios.get(`${process.env.REACT_APP_API_URL}/api/users`, {
-            headers: {
-                Authorization: `Bearer ${token}`
-            }
-        });
-
-
-        const completeUserData = {
-            isLoggedIn: true,
-            username: response.data.user.username,
-            email: response.data.user.email,
-            profilePic: response.data.user.profilePic,
-            bio: response.data.user.bio,
-            status: response.data.user.status || 'online'
+        const startHeartbeat = () => {
+            if (heartbeatInterval.current) clearInterval(heartbeatInterval.current);
+            heartbeatInterval.current = setInterval(sendHeartbeat, 5 * 60 * 1000);
         };
 
-        localStorage.setItem('user', JSON.stringify(completeUserData));
-        setUser(completeUserData);
-        setUserStatus(completeUserData.status);
-        startHeartbeat();
+        const loadUserData = async () => {
+            try {
+                const token = localStorage.getItem('token');
+                if (!token) {
+                    setLoading(false);
+                    return;
+                }
 
-    } catch (error) {
-        console.error("Failed to load user data:", error);
-        if (error.response?.status === 401) {
-            handleLogout();
-        }
-    } finally {
-        setLoading(false);
-        setReload(false); // ✅ Move this to the end of the function
-    }
-};
-
-        const startHeartbeat = () => {
-            heartbeatInterval.current = setInterval(sendHeartbeat, 5 * 60 * 1000);
+                await cachedGet('user:me', '/api/users/me', {
+                    ttlMs: 5 * 60 * 1000,
+                    forceRefresh: reload,
+                    onData: (data) => {
+                        const u = data?.user;
+                        if (!u) return;
+                        const completeUserData = {
+                            _id: u._id,
+                            isLoggedIn: true,
+                            username: u.username,
+                            email: u.email,
+                            phoneNo: u.phoneNo || '',
+                            profilePic: u.profilePic || '/PFP2.png',
+                            bio: u.bio || '',
+                            status: u.status || 'online',
+                        };
+                        localStorage.setItem('user', JSON.stringify(completeUserData));
+                        setUser(completeUserData);
+                        setUserStatus(completeUserData.status);
+                        setLoading(false);
+                    },
+                });
+                startHeartbeat();
+            } catch (error) {
+                if (error.response?.status === 401) {
+                    handleLogout();
+                }
+            } finally {
+                setLoading(false);
+                if (reload) setReload(false);
+            }
         };
 
         loadUserData();
 
         const handleUserUpdate = (e) => {
+            if (!e.detail) return;
             setUser(e.detail);
             setUserStatus(e.detail.status || 'online');
         };
 
         window.addEventListener('userUpdated', handleUserUpdate);
-
         return () => {
             window.removeEventListener('userUpdated', handleUserUpdate);
             if (heartbeatInterval.current) {
                 clearInterval(heartbeatInterval.current);
             }
         };
-    }, [reload]);
+    }, [reload, sendHeartbeat, handleLogout]);
 
     useEffect(() => {
         const handleClickOutside = (event) => {
@@ -126,147 +132,58 @@ function Profile() {
                 setShowDropdown(false);
             }
         };
-
         if (showDropdown) {
             document.addEventListener('mousedown', handleClickOutside);
         }
-
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, [showDropdown, showProfileSettingsModal]);
 
-    const handleLogout = async () => {
-        console.log("Starting full logout process...");
-
-        // Stop any ongoing processes like the heartbeat
-        if (heartbeatInterval.current) {
-            clearInterval(heartbeatInterval.current);
-        }
-
-        try {
-            // --- 1. Unsubscribe from Push Notifications ---
-            if ('serviceWorker' in navigator && 'PushManager' in window) {
-                const registration = await navigator.serviceWorker.ready;
-                const subscription = await registration.pushManager.getSubscription();
-    
-                if (subscription) {
-                    console.log("Found active push subscription. Unsubscribing...");
-    
-                    // A. Tell the backend to delete the subscription from the DB
-                    await axios.post(
-                        `${process.env.REACT_APP_API_URL}/api/notifications/unsubscribe`,
-                        { endpoint: subscription.endpoint }, // Send the unique identifier
-                        {
-                            headers: {
-                                // Send the token to authenticate this request
-                                Authorization: `Bearer ${localStorage.getItem('token')}`
-                            }
-                        }
-                    );
-    
-                    // B. Unsubscribe the browser itself
-                    await subscription.unsubscribe();
-                    console.log("Successfully unsubscribed from browser push service.");
-                } else {
-                    console.log("No active push subscription to unsubscribe from.");
-                }
-            }
-        } catch (error) {
-            // Don't let a failed unsubscribe stop the user from logging out.
-            // The main goal is to log them out of the UI.
-            console.error("Could not unsubscribe from push notifications, but proceeding with logout:", error);
-        } finally {
-            // --- 2. Proceed with Standard API and Local Logout ---
-            try {
-                // Call the backend logout endpoint (optional but good practice)
-                await axios.get(
-                    `${process.env.REACT_APP_API_URL}/api/auth/logout`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${localStorage.getItem('token')}`
-                        }
-                    }
-                );
-            } catch (apiLogoutError) {
-                // Log the error but don't stop the local logout
-                console.error("API logout call failed, continuing with local logout:", apiLogoutError);
-            }
-
-            console.log("Clearing local session and redirecting.");
-            // Clear all user data from local storage
-            localStorage.removeItem('token');
-            localStorage.removeItem('user');
-            
-            // Update local state
-            setUser(null);
-            setUserStatus('offline');
-            
-            // Force a full page reload to the login screen to ensure all state is cleared.
-            // This is often more reliable than just using navigate().
-            window.location.href = '/login';
-        }
-    };
-
-    const convertToBase64 = (file) => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-            resolve(reader.result);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-    });
-};
-
- const handleSaveProfileSettings = async (updatedData) => {
-    try {
-        const token = localStorage.getItem('token');
-
-        // If there's a photo file, convert it to base64
-        let base64Image = null;
-        if (updatedData.photo instanceof File) {
-            base64Image = await convertToBase64(updatedData.photo);
-        }
-
-        const payload = {
-            username: updatedData.username,
-            bio: updatedData.bio,
-            status: updatedData.status,
-            profilePic: base64Image || user.profilePic // send previous one if unchanged
-        };
-        const response = await fetch(`${process.env.REACT_APP_API_URL}/api/users/profile`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(payload),
+    const convertToBase64 = (file) =>
+        new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
         });
 
-        const data = await response.json();
+    const handleSaveProfileSettings = async (updatedData) => {
+        try {
+            let base64Image = null;
+            if (updatedData.photo instanceof File) {
+                base64Image = await convertToBase64(updatedData.photo);
+            }
 
-        if (!response.ok) {
-            throw new Error(data.message || 'Failed to update profile');
+            const payload = {
+                username: updatedData.username,
+                bio: updatedData.bio,
+                status: updatedData.status,
+                profilePic: base64Image || user?.profilePic,
+            };
+            const { data } = await api.put('/api/users/profile', payload);
+            const srvUser = data.user || {};
+            const updatedUser = {
+                ...user,
+                _id: srvUser._id || user?._id,
+                username: srvUser.username || updatedData.username,
+                bio: srvUser.bio !== undefined ? srvUser.bio : updatedData.bio,
+                status: srvUser.status || updatedData.status,
+                profilePic: srvUser.profilePic || user?.profilePic,
+                phoneNo: srvUser.phoneNo !== undefined ? srvUser.phoneNo : (user?.phoneNo || ''),
+                isLoggedIn: true,
+            };
+            localStorage.setItem('user', JSON.stringify(updatedUser));
+            await invalidateCacheKey('user:me');
+            setUser(updatedUser);
+            setUserStatus(updatedUser.status);
+            window.dispatchEvent(new CustomEvent('userUpdated', { detail: updatedUser }));
+            setReload(true);
+        } catch (error) {
+            console.error('Error updating profile:', error);
+            alert('Error updating profile: ' + (error.response?.data?.error || error.message));
         }
-
-
-        // ✅ Update localStorage and state directly
-        const updatedUser = {
-            ...user,
-            ...updatedData
-        };
-        localStorage.setItem('user', JSON.stringify(updatedUser));
-        setUser(updatedUser);
-        setUserStatus(updatedUser.status);
-        setReload(true);
-
-    } catch (error) {
-        console.error('Error updating profile:', error.message);
-        alert('Error updating profile: ' + error.message);
-    }
-};
-
+    };
 
     const getStatusDisplay = () => {
         if (!user) return "Offline";
@@ -319,7 +236,7 @@ function Profile() {
                         <div className="profile-avatar-container">
                             {user?.profilePic ? (
                                 <img
-                                    src={user.profilePic}
+                                    src={resolveMediaUrl(user.profilePic)}
                                     alt="Profile"
                                     className="profile-avatar"
                                     onError={(e) => {
@@ -333,7 +250,6 @@ function Profile() {
                                 </div>
                             )}
                         </div>
-
                     </div>
                 </div>
             </div>
@@ -346,11 +262,11 @@ function Profile() {
                             <div className="dropdown-avatar-container">
                                 {user?.profilePic ? (
                                     <img
-                                        src={user.profilePic}
+                                        src={resolveMediaUrl(user.profilePic)}
                                         alt="Profile"
                                         className="dropdown-avatar"
                                         onError={(e) => {
-                                            e.target.src = "https://via.placeholder.com/100";
+                                            e.target.src = "/PFP2.png";
                                             e.target.className = "dropdown-avatar placeholder";
                                         }}
                                     />
@@ -361,8 +277,8 @@ function Profile() {
                                 )}
                             </div>
                             <div className="dropdown-user-info">
-                                <span className="dropdown-username">{user.username}</span>
-                                <span className="dropdown-email">{user.email}</span>
+                                <span className="dropdown-username">{user?.username}</span>
+                                <span className="dropdown-email">{user?.email}</span>
                                 <span className="dropdown-status" style={{ color: getStatusColor() }}>
                                     {getStatusDisplay()}
                                 </span>

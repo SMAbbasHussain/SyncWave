@@ -13,7 +13,6 @@ const CreateGroupModal = ({ isOpen, onClose, friends, onCreateGroup }) => {
     const [filteredFriends, setFilteredFriends] = useState(friends || []);
     const searchInputRef = useRef(null);
     const modalRef = useRef(null);
-    const fileInputRef = useRef(null);
 
     useEffect(() => {
         if (friends) {
@@ -119,17 +118,6 @@ const CreateGroupModal = ({ isOpen, onClose, friends, onCreateGroup }) => {
                 await onCreateGroup(groupData);
                 handleClose();
             }
-        }
-    };
-
-    const handleImageClick = () => {
-        fileInputRef.current?.click();
-    };
-
-    const handleImageChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setGroupImage(file);
         }
     };
 

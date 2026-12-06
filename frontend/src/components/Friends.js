@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { FaSearch, FaTimes, FaUserPlus, FaUserFriends, FaPlus, FaUserMinus } from 'react-icons/fa';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { FaSearch, FaTimes, FaUserMinus } from 'react-icons/fa';
 import '../styles/Friends.css';
 import * as friendService from '../services/friendService';
 import ConfirmationModal from './ConfirmationModal';
+import { resolveMediaUrl } from '../services/apiClient';
+import realtimeClient from '../services/realtimeClient';
 
-function Friends() {
+function Friends({ socket }) {
+    const rt = socket || realtimeClient;
     const [isSearchActive, setIsSearchActive] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [friends, setFriends] = useState([]);
@@ -15,24 +18,40 @@ function Friends() {
     const [fadingFriends, setFadingFriends] = useState(new Set());
     const searchInputRef = useRef(null);
 
-    // Fetch friends list when component mounts
-    useEffect(() => {
-        loadFriends();
-    }, []);
-
-    const loadFriends = async () => {
+    const loadFriends = useCallback(async (forceRefresh = false) => {
         try {
-            setIsLoading(true);
             setError(null);
-            const friendsList = await friendService.getFriends();
-            setFriends(friendsList);
-        } catch (error) {
-            console.error('Failed to load friends:', error);
+            await friendService.getFriends({
+                forceRefresh,
+                onData: (list) => {
+                    setFriends(Array.isArray(list) ? list : []);
+                    setIsLoading(false);
+                },
+            });
+        } catch (err) {
+            console.error('Failed to load friends:', err);
             setError('Failed to load friends list');
-        } finally {
             setIsLoading(false);
         }
-    };
+    }, []);
+
+    useEffect(() => {
+        loadFriends();
+    }, [loadFriends]);
+
+    useEffect(() => {
+        const offPresence = rt.on('presenceUpdate', ({ userId, status }) => {
+            if (!userId) return;
+            setFriends((prev) => prev.map((f) => (f._id === userId ? { ...f, status: status || 'offline' } : f)));
+        });
+        const offUpdated = rt.on('friendsUpdated', () => {
+            loadFriends(true);
+        });
+        return () => {
+            offPresence();
+            offUpdated();
+        };
+    }, [rt, loadFriends]);
 
     const handleRemoveFriendClick = (friendId, username) => {
         setFriendToRemove({ id: friendId, username });
@@ -40,15 +59,14 @@ function Friends() {
     };
 
     const startFadeOut = (friendId) => {
-        setFadingFriends(prev => new Set([...prev, friendId]));
-        // Remove the item after animation completes
+        setFadingFriends((prev) => new Set([...prev, friendId]));
         setTimeout(() => {
-            setFadingFriends(prev => {
+            setFadingFriends((prev) => {
                 const newSet = new Set(prev);
                 newSet.delete(friendId);
                 return newSet;
             });
-        }, 3000);
+        }, 500);
     };
 
     const handleConfirmRemove = async () => {
@@ -56,12 +74,11 @@ function Friends() {
             try {
                 await friendService.removeFriend(friendToRemove.id);
                 startFadeOut(friendToRemove.id);
-                // Remove from friends list after animation
                 setTimeout(() => {
-                    setFriends(prev => prev.filter(friend => friend._id !== friendToRemove.id));
-                }, 3000);
-            } catch (error) {
-                console.error('Failed to remove friend:', error);
+                    setFriends((prev) => prev.filter((friend) => friend._id !== friendToRemove.id));
+                }, 400);
+            } catch (err) {
+                console.error('Failed to remove friend:', err);
                 setError('Failed to remove friend');
             }
         }
@@ -69,16 +86,14 @@ function Friends() {
         setFriendToRemove(null);
     };
 
-    const filteredFriends = friends.filter(friend =>
+    const filteredFriends = friends.filter((friend) =>
         friend.username.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
     const toggleSearch = () => {
         setIsSearchActive(!isSearchActive);
         if (!isSearchActive) {
-            setTimeout(() => {
-                searchInputRef.current?.focus();
-            }, 100);
+            setTimeout(() => searchInputRef.current?.focus(), 100);
         } else {
             setSearchQuery('');
         }
@@ -90,10 +105,6 @@ function Friends() {
         setSearchQuery('');
     };
 
-    const handleSearchChange = (e) => {
-        setSearchQuery(e.target.value);
-    };
-
     const renderFriendItem = (friend) => (
         <div
             key={friend._id}
@@ -101,7 +112,7 @@ function Friends() {
         >
             <div className="friend-avatar">
                 <img
-                    src={friend.profilePic || '/PFP2.png'}
+                    src={resolveMediaUrl(friend.profilePic) || '/PFP2.png'}
                     alt={friend.username}
                 />
                 <div className={`status-indicator ${friend.status || 'offline'}`} />
@@ -124,7 +135,7 @@ function Friends() {
             <div className="friends-container">
                 <div className="error-message">
                     {error}
-                    <button onClick={loadFriends} className="retry-button">
+                    <button onClick={() => loadFriends(true)} className="retry-button">
                         Retry
                     </button>
                 </div>
@@ -156,7 +167,7 @@ function Friends() {
                                 type="text"
                                 placeholder="Search friends..."
                                 value={searchQuery}
-                                onChange={handleSearchChange}
+                                onChange={(e) => setSearchQuery(e.target.value)}
                             />
                             <button
                                 className="search-close-button"
@@ -182,7 +193,6 @@ function Friends() {
                 )}
             </div>
 
-            {/* Search Results - Only show when searching */}
             {isSearchActive && searchQuery.trim() !== "" && (
                 <div className="search-results">
                     {filteredFriends.length > 0 ? (
@@ -214,4 +224,4 @@ function Friends() {
     );
 }
 
-export default Friends; 
+export default Friends;

@@ -1,133 +1,61 @@
-import axios from 'axios';
-
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
-
-// Get auth token from localStorage
-const getAuthToken = () => {
-    return localStorage.getItem('token');
-};
-
-// Configure axios with auth header
-const getAuthConfig = () => {
-    return {
-        headers: {
-            Authorization: `Bearer ${getAuthToken()}`
-        }
-    };
-};
+import { api, cachedGet } from './apiClient';
+import { invalidateCacheKey } from './localCache';
 
 // Send friend request
 export const sendFriendRequest = async (receiverId) => {
-  const token = localStorage.getItem('token');
-  const response = await axios.post(
-    `${API_URL}/api/friends/requests`,
-    { receiverId },
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
+  const response = await api.post('/api/friends/requests', { receiverId });
   return response.data;
 };
 
 // Accept friend request
 export const acceptFriendRequest = async (requestId) => {
-  const token = localStorage.getItem('token');
-  const response = await axios.post(
-    `${API_URL}/api/friends/requests/${requestId}/accept`,
-    {},
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
+  const response = await api.post(`/api/friends/requests/${requestId}/accept`, {});
+  await invalidateCacheKey('friends:list');
   return response.data;
 };
 
 // Decline friend request
 export const declineFriendRequest = async (requestId) => {
-  const token = localStorage.getItem('token');
-  const response = await axios.post(
-    `${API_URL}/api/friends/requests/${requestId}/decline`,
-    {},
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
+  const response = await api.post(`/api/friends/requests/${requestId}/decline`, {});
   return response.data;
 };
 
 // Get incoming friend requests
 export const getIncomingRequests = async () => {
-  const token = localStorage.getItem('token');
-  const response = await axios.get(`${API_URL}/api/friends/requests/incoming`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const response = await api.get('/api/friends/requests/incoming');
   return response.data;
 };
 
 // Get outgoing friend requests
 export const getOutgoingRequests = async () => {
-  const token = localStorage.getItem('token');
-  const response = await axios.get(`${API_URL}/api/friends/requests/outgoing`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const response = await api.get('/api/friends/requests/outgoing');
   return response.data;
 };
 
-// Search users
+// Search users (URL-encoded safely)
 export const searchUsers = async (query) => {
-  const token = localStorage.getItem('token');
-  const response = await axios.get(`${API_URL}/api/users/search?q=${query}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+  const response = await api.get('/api/users/search', { params: { q: query } });
   return response.data;
 };
 
-export const getFriends = async () => {
-    try {
-        const response = await axios.get(`${API_URL}/api/friends`, getAuthConfig());
-        return response.data;
-    } catch (error) {
-        console.error('Error fetching friends:', error);
-        throw error;
-    }
+// Get friends with local IndexedDB + ETag stale-while-revalidate caching
+export const getFriends = async ({ onData, forceRefresh = false } = {}) => {
+  return cachedGet('friends:list', '/api/friends', {
+    ttlMs: 5 * 60 * 1000,
+    onData,
+    forceRefresh,
+  });
 };
 
 // Cancel friend request
 export const cancelFriendRequest = async (requestId) => {
-    const token = localStorage.getItem('token');
-    const response = await axios.delete(
-        `${API_URL}/api/friends/requests/${requestId}`,
-        {
-            headers: {
-                Authorization: `Bearer ${token}`,
-            },
-        }
-    );
-    return response.data;
+  const response = await api.delete(`/api/friends/requests/${requestId}`);
+  return response.data;
 };
 
 // Remove friend
 export const removeFriend = async (friendId) => {
-    const token = localStorage.getItem('token');
-    const response = await axios.delete(
-        `${API_URL}/api/friends/${friendId}`,
-        {
-            headers: {
-                Authorization: `Bearer ${token}`,
-            },
-        }
-    );
-    return response.data;
+  const response = await api.delete(`/api/friends/${friendId}`);
+  await invalidateCacheKey('friends:list');
+  return response.data;
 };

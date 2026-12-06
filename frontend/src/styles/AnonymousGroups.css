@@ -1,18 +1,17 @@
 /* Wrapper for positioning */
 .anon-groups-wrapper {
-    position: fixed;
-    bottom: 20px;
-    left: 20px;
-    z-index: 1;
+    position: static;
+    width: 100%;
+    flex-shrink: 0;
 }
 
 .anon-groups-toggle-button {
-    width: 22vw;
-    height: 10vh;
+    width: 100%;
+    height: 58px;
     background: rgba(0, 6, 22, 0.902);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 10px;
-    padding: 0.8rem;
+    padding: 0.65rem 0.8rem;
     cursor: pointer;
     transition: all 0.3s ease;
     position: relative;
@@ -62,12 +61,14 @@
 }
 
 .anon-groups-container {
-    position: fixed;
-    bottom: calc(10vh + 40px) !important;
-    left: 20px;
-    z-index: 998;
-    width: 22vw;
-    height: calc(80vh - 120px);
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 70px;
+    z-index: 20;
+    width: 100%;
+    height: auto;
     background: rgba(0, 119, 255, 0.055);
     border-radius: 8px;
     padding: 5px 10px;
@@ -311,52 +312,10 @@
 }
 
 @media (max-width: 768px) {
-    .anon-groups-wrapper {
-        bottom: 10px;
-        left: 10px;
-    }
-
     .anon-groups-toggle-button {
-        width: calc(100% - 20px);
-        height: 45px;
-        padding: 0;
-    }
-
-    .anon-groups-button-content {
-        padding: 0 0.8rem;
-    }
-
-    .anon-groups-icon {
-        font-size: 1.1rem;
-    }
-
-    .anon-groups-text {
-        font-size: 0.9rem;
-    }
-
-    .anon-groups-container {
-        width: calc(100% - 40px);
-        height: 300px;
-        bottom: 70px;
-        left: 20px;
-    }
-
-    .anon-category-dropdown {
-        width: calc(100% - 60px);
-        left: 0;
-    }
-}
-
-@media (max-width: 480px) {
-    .anon-groups-wrapper {
-        bottom: 5px;
-        left: 5px;
-    }
-
-    .anon-groups-toggle-button {
-        width: calc(100% - 10px);
-        height: 40px;
-        padding: 0;
+        width: 100%;
+        height: 50px;
+        padding: 0 0.5rem;
     }
 
     .anon-groups-button-content {
@@ -364,21 +323,38 @@
     }
 
     .anon-groups-icon {
+        font-size: 1.1rem;
+    }
+
+    .anon-groups-text {
+        font-size: 0.92rem;
+    }
+
+    .anon-groups-container {
+        bottom: 62px;
+    }
+
+    .anon-category-dropdown {
+        width: min(240px, calc(100vw - 80px));
+        left: auto;
+        right: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .anon-groups-toggle-button {
+        height: 46px;
+    }
+
+    .anon-groups-icon {
         font-size: 1rem;
     }
 
     .anon-groups-text {
-        font-size: 0.85rem;
+        font-size: 0.88rem;
     }
 
     .anon-groups-container {
-        width: calc(100% - 20px);
-        height: 250px;
-        bottom: 60px;
-        left: 10px;
-    }
-
-    .anon-category-dropdown {
-        width: calc(100% - 100px);
+        bottom: 58px;
     }
 }

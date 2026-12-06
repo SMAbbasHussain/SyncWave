@@ -1,12 +1,11 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import axios from "axios";
 import ReCAPTCHA from "react-google-recaptcha";
-// 1. IMPORT TOAST AND ITS CSS
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import "../styles/login.css";
 import Background from "./Background";
+import { api, API_BASE_URL } from "../services/apiClient";
 
 function Login() {
   const [formData, setFormData] = useState({ email: "", password: "" });
@@ -16,11 +15,27 @@ function Login() {
   const [showCaptcha, setShowCaptcha] = useState(false);
   const [hasShownCaptcha, setHasShownCaptcha] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
+  const [authConfig, setAuthConfig] = useState({ recaptchaEnabled: false, googleEnabled: false });
   const captchaRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Handle login errors from OAuth redirect (this is fine)
+  const recaptchaSiteKey = process.env.REACT_APP_RECAPTCHA_KEY || "";
+  const recaptchaRequired = Boolean(authConfig.recaptchaEnabled && recaptchaSiteKey);
+
+  useEffect(() => {
+    api.get("/api/auth/config")
+      .then((res) => {
+        if (res.data) {
+          setAuthConfig({
+            recaptchaEnabled: Boolean(res.data.recaptchaEnabled),
+            googleEnabled: Boolean(res.data.googleEnabled),
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     const query = new URLSearchParams(location.search);
     if (query.get('error')) {
@@ -28,20 +43,12 @@ function Login() {
     }
   }, [location.search]);
 
-
-  // **** 2. ADD THIS NEW USEEFFECT TO HANDLE REDIRECT MESSAGES ****
   useEffect(() => {
-    // Check if the location state object exists and has our specific message property
     if (location.state?.message) {
-      // Display the message from the state as an error toast
       toast.error(location.state.message);
-      
-      // Clear the state from the history so the message doesn't reappear
-      // if the user navigates back and forth.
       navigate(location.pathname, { replace: true, state: {} });
     }
-  }, [location, navigate]); // Dependencies ensure this runs only when location or navigate changes
-
+  }, [location, navigate]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -53,13 +60,17 @@ function Login() {
 
   const handleBlur = () => {
     setFocusedField(null);
-    if (formData.email && formData.password && !focusedField) {
+    if (recaptchaRequired && formData.email && formData.password && !focusedField) {
       setShowCaptcha(true);
       setHasShownCaptcha(true);
     }
   };
 
   useEffect(() => {
+    if (!recaptchaRequired) {
+      setShowCaptcha(false);
+      return;
+    }
     if (hasShownCaptcha) {
       setShowCaptcha(true);
     } else if (formData.email && formData.password && !focusedField) {
@@ -68,57 +79,56 @@ function Login() {
     } else if (!formData.email || !formData.password) {
       setShowCaptcha(false);
     }
-  }, [formData.email, formData.password, focusedField, hasShownCaptcha]);
+  }, [formData.email, formData.password, focusedField, hasShownCaptcha, recaptchaRequired]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setLoading(true);
 
-    if (!captchaVerified) {
-      setError("Please verify that you are not a robot.");
-      setLoading(false);
-      return;
-    }
-
-    const token = captchaRef.current.getValue();
-    if (!token) {
-      setError("Please complete the reCAPTCHA");
-      setLoading(false);
-      return;
+    let recaptchaToken = "";
+    if (recaptchaRequired) {
+      if (!captchaVerified) {
+        setError("Please verify that you are not a robot.");
+        setLoading(false);
+        return;
+      }
+      recaptchaToken = captchaRef.current?.getValue() || "";
+      if (!recaptchaToken) {
+        setError("Please complete the reCAPTCHA");
+        setLoading(false);
+        return;
+      }
     }
 
     try {
-      const response = await axios.post(
-        `${process.env.REACT_APP_API_URL}/api/auth/login`,
-        {
-          email: formData.email,
-          password: formData.password,
-          recaptchaToken: token
-        },
-        { headers: { "Content-Type": "application/json" } }
-      );
+      const response = await api.post('/api/auth/login', {
+        email: formData.email.trim(),
+        password: formData.password,
+        recaptchaToken,
+      });
 
       const user = {
         _id: response.data.user._id,
         username: response.data.user.username,
         email: response.data.user.email,
-        profilePic: response.data.user.profilePic || 'https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png',
+        profilePic: response.data.user.profilePic || '/PFP2.png',
         bio: response.data.user.bio || '',
         phoneNo: response.data.user.phoneNo || '',
-        status: response.data.user.status || 'offline'
+        status: response.data.user.status || 'online',
+        isLoggedIn: true,
       };
 
       localStorage.setItem("token", response.data.token);
       localStorage.setItem("user", JSON.stringify(user));
 
       navigate('/home', { replace: true });
-    } catch (error) {
-      console.error("Login error:", error);
-      if (error.response) {
-        setError(error.response.data?.error || error.response.data?.message || "Login failed. Please try again.");
-      } else if (error.request) {
-        setError("No response from server. Please check your network.");
+    } catch (err) {
+      console.error("Login error:", err);
+      if (err.response) {
+        setError(err.response.data?.error || err.response.data?.message || "Login failed. Please try again.");
+      } else if (err.request) {
+        setError("No response from server. Make sure the local Go backend is running.");
       } else {
         setError("Unexpected error occurred. Please try again.");
       }
@@ -132,8 +142,6 @@ function Login() {
   return (
     <>
       <Background />
-      {/* 3. RENDER THE TOASTCONTAINER */}
-      {/* This component is invisible but is required for toasts to appear. */}
       <ToastContainer
         position="top-center"
         autoClose={5000}
@@ -164,8 +172,7 @@ function Login() {
           {error && <div className="error-message">{error}</div>}
 
           <form onSubmit={handleSubmit}>
-            {/* ... Your form JSX ... */}
-             <div className="login-input-container">
+            <div className="login-input-container">
               <input
                 type="email"
                 name="email"
@@ -194,34 +201,38 @@ function Login() {
               <label>Password</label>
             </div>
 
-            <div className={`login-captcha-container ${showCaptcha ? 'show' : 'hide'}`}>
-              <ReCAPTCHA
-                ref={captchaRef}
-                sitekey={process.env.REACT_APP_RECAPTCHA_KEY}
-                onChange={(value) => setCaptchaVerified(!!value)}
-                theme="dark"
-                size="normal"
-              />
-            </div>
+            {recaptchaRequired && (
+              <div className={`login-captcha-container ${showCaptcha ? 'show' : 'hide'}`}>
+                <ReCAPTCHA
+                  ref={captchaRef}
+                  sitekey={recaptchaSiteKey}
+                  onChange={(value) => setCaptchaVerified(!!value)}
+                  theme="dark"
+                  size="normal"
+                />
+              </div>
+            )}
 
             <button
               className="login-btn-login"
               type="submit"
-              disabled={loading || !formData.email || !formData.password || !captchaVerified}
+              disabled={loading || !formData.email || !formData.password || (recaptchaRequired && !captchaVerified)}
             >
               {loading ? "Logging in..." : "Login"}
             </button>
           </form>
 
-          <button
-            className="login-btn-google"
-            onClick={() => {
-              window.location.href = `${process.env.REACT_APP_API_URL}/api/auth/google`;
-            }}
-          >
-            <img src="https://www.gstatic.com/images/branding/product/1x/gsa_64dp.png" alt="Google Logo" />
-            Login with Google
-          </button>
+          {authConfig.googleEnabled && (
+            <button
+              className="login-btn-google"
+              onClick={() => {
+                window.location.href = `${API_BASE_URL}/api/auth/google`;
+              }}
+            >
+              <img src="https://www.gstatic.com/images/branding/product/1x/gsa_64dp.png" alt="Google Logo" />
+              Login with Google
+            </button>
+          )}
 
           <p className="login-else-text">
             Don't have an account? <Link to="/signup">Create New</Link>

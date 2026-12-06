@@ -383,3 +383,44 @@
     align-items: center;
     font-size: 0.8em;
 }
+
+@media screen and (max-width: 768px) {
+    .profile-container {
+        max-width: 62%;
+        min-width: 0;
+        position: relative;
+    }
+
+    .profile-section {
+        padding: 0 4px;
+        max-width: 100%;
+        height: 40px;
+    }
+
+    .profile-content {
+        gap: 8px;
+    }
+
+    .profile-avatar-container {
+        width: 32px;
+        height: 32px;
+    }
+
+    .profile-name {
+        font-size: 0.85rem;
+        letter-spacing: 0.02rem;
+    }
+
+    .profile-status {
+        font-size: 0.7rem;
+    }
+
+    .dropdown-toggle {
+        margin-left: 2px;
+    }
+
+    .profile-dropdown {
+        width: min(290px, calc(100vw - 24px));
+        top: calc(100% + 12px);
+    }
+}

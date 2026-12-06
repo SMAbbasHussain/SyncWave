@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { FaSearch, FaTimes, FaUserCircle } from 'react-icons/fa';
 import { IoChatbubbleEllipses } from 'react-icons/io5';
 import '../styles/NewChatModal.css';
+import { resolveMediaUrl } from '../services/apiClient';
 
 const NewChatModal = ({ isOpen, onClose, onStartChat, friends }) => {
     const [searchQuery, setSearchQuery] = useState('');
@@ -118,7 +119,7 @@ const NewChatModal = ({ isOpen, onClose, onStartChat, friends }) => {
                                     <div className="friend-info">
                                         <div className="friend-avatar">
                                             {friend.profilePic ? (
-                                                <img src={friend.profilePic} alt={`${friend.username}'s avatar`} />
+                                                <img src={resolveMediaUrl(friend.profilePic)} alt={`${friend.username}'s avatar`} />
                                             ) : (
                                                 <FaUserCircle className="avatar-icon" />
                                             )}
@@ -139,8 +140,8 @@ const NewChatModal = ({ isOpen, onClose, onStartChat, friends }) => {
                                 <div key={friend._id} className="friend-item">
                                     <div className="friend-info">
                                         <div className="friend-avatar">
-                                            {friend.profilePicUrl ? (
-                                                <img src={friend.profilePicUrl} alt={`${friend.username}'s avatar`} />
+                                            {friend.profilePic ? (
+                                                <img src={resolveMediaUrl(friend.profilePic)} alt={`${friend.username}'s avatar`} />
                                             ) : (
                                                 <FaUserCircle className="avatar-icon" />
                                             )}
