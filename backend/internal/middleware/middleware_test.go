@@ -90,9 +90,13 @@ func TestWriteJSONWithETag_Returns304OnMatch(t *testing.T) {
 
 	req2 := httptest.NewRequest(http.MethodGet, "/api/test", nil)
 	req2.Header.Set("If-None-Match", etag)
+	req2.Header.Set("Accept-Encoding", "gzip")
 	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, req2)
+	Gzip(h).ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusNotModified {
 		t.Fatalf("expected 304 Not Modified, got %d", rec2.Code)
+	}
+	if rec2.Body.Len() != 0 {
+		t.Fatalf("expected empty body on gzip+304 response, got %d bytes", rec2.Body.Len())
 	}
 }

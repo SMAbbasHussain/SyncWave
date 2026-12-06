@@ -66,9 +66,11 @@ func (s *Server) handleGetUserGroups(w http.ResponseWriter, r *http.Request) {
 
 	cacheKey := "groups:" + userID
 	if cached, ok := s.cache.Get(cacheKey); ok {
-		w.Header().Set("X-Cache", "HIT")
-		middleware.WriteJSONWithETag(w, r, http.StatusOK, cached)
-		return
+		if entry, ok2 := cached.(*middleware.CachedJSON); ok2 {
+			w.Header().Set("X-Cache", "HIT")
+			middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
+			return
+		}
 	}
 
 	groups, err := s.store.GetUserGroups(ctx, userID)
@@ -76,9 +78,14 @@ func (s *Server) handleGetUserGroups(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusInternalServerError, "Failed to fetch groups")
 		return
 	}
-	s.cache.Set(cacheKey, groups)
+	entry, err := middleware.EncodeCachedJSON(groups)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "Failed to encode groups")
+		return
+	}
+	s.cache.Set(cacheKey, entry)
 	w.Header().Set("X-Cache", "MISS")
-	middleware.WriteJSONWithETag(w, r, http.StatusOK, groups)
+	middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
 }
 
 func (s *Server) handleGetGroupDetails(w http.ResponseWriter, r *http.Request) {
@@ -598,12 +605,17 @@ func (s *Server) handleToggleGroupReaction(w http.ResponseWriter, r *http.Reques
 	var body struct {
 		Emoji string `json:"emoji"`
 	}
-	if err := middleware.DecodeJSON(r, &body); err != nil || strings.TrimSpace(body.Emoji) == "" {
+	_ = middleware.DecodeJSON(r, &body)
+	emoji := strings.TrimSpace(body.Emoji)
+	if emoji == "" {
+		emoji = strings.TrimSpace(r.URL.Query().Get("emoji"))
+	}
+	if emoji == "" {
 		middleware.WriteError(w, http.StatusBadRequest, "Emoji is required")
 		return
 	}
 
-	groupID, reactions, err := s.store.ToggleGroupMessageReaction(ctx, messageID, userID, body.Emoji, add)
+	groupID, reactions, err := s.store.ToggleGroupMessageReaction(ctx, messageID, userID, emoji, add)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):

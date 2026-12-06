@@ -28,7 +28,7 @@ type Server struct {
 
 // NewServer constructs a fully wired SyncWave HTTP + WebSocket server.
 func NewServer(cfg *config.Config, st *store.Store, ca *cache.Cache, ms *storage.LocalMediaStore, auth *middleware.AuthManager, hub *realtime.Hub) *Server {
-	return &Server{
+	s := &Server{
 		cfg:     cfg,
 		store:   st,
 		cache:   ca,
@@ -38,6 +38,14 @@ func NewServer(cfg *config.Config, st *store.Store, ca *cache.Cache, ms *storage
 		limiter: middleware.NewRateLimiter(cfg.RateLimitMax, cfg.RateLimitWindow),
 		client:  &http.Client{Timeout: 45 * time.Second},
 	}
+	hub.OnPresenceChange = func(userID string, friendIDs []string) {
+		ca.Delete("user:" + userID)
+		for _, fid := range friendIDs {
+			ca.Delete("friends:" + fid)
+			ca.DeletePrefix("convs:" + fid + ":")
+		}
+	}
+	return s
 }
 
 // Handler returns the complete middleware-wrapped HTTP handler.

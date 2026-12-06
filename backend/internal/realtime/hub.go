@@ -75,6 +75,9 @@ type Hub struct {
 	anonHistory map[string][]models.AnonymousMessage
 
 	upgrader websocket.Upgrader
+
+	// OnPresenceChange is invoked whenever a user transitions online <-> offline.
+	OnPresenceChange func(userID string, friendIDs []string)
 }
 
 // NewHub constructs a concurrency-safe real-time WebSocket hub.
@@ -206,6 +209,9 @@ func (h *Hub) broadcastPresence(ctx context.Context, userID, status string) {
 	}
 	for _, fid := range friendIDs {
 		h.EmitToUser(fid, "presenceUpdate", payload)
+	}
+	if h.OnPresenceChange != nil {
+		h.OnPresenceChange(userID, friendIDs)
 	}
 }
 

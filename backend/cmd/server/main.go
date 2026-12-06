@@ -50,7 +50,7 @@ func main() {
 	// Background maintenance worker: purges expired disappearing messages & expired revoked JWTs.
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
-	go runMaintenanceLoop(bgCtx, st)
+	go runMaintenanceLoop(bgCtx, st, authMgr)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -89,7 +89,7 @@ func main() {
 	slog.Info("shutdown complete")
 }
 
-func runMaintenanceLoop(ctx context.Context, st *store.Store) {
+func runMaintenanceLoop(ctx context.Context, st *store.Store, authMgr *middleware.AuthManager) {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -104,6 +104,7 @@ func runMaintenanceLoop(ctx context.Context, st *store.Store) {
 			if n, err := st.PruneExpiredRevokedTokens(c); err == nil && n > 0 {
 				slog.Info("pruned expired revoked tokens", "count", n)
 			}
+			authMgr.PruneMemory()
 			cancel()
 		}
 	}

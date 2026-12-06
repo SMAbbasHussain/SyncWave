@@ -170,9 +170,11 @@ func (s *Server) handleGetAllConversations(w http.ResponseWriter, r *http.Reques
 
 	cacheKey := fmt.Sprintf("convs:%s:%d:%d", userID, page, limit)
 	if cached, ok := s.cache.Get(cacheKey); ok {
-		w.Header().Set("X-Cache", "HIT")
-		middleware.WriteJSONWithETag(w, r, http.StatusOK, cached)
-		return
+		if entry, ok2 := cached.(*middleware.CachedJSON); ok2 {
+			w.Header().Set("X-Cache", "HIT")
+			middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
+			return
+		}
 	}
 
 	convs, hasMore, err := s.store.GetAllConversations(ctx, userID, page, limit)
@@ -194,9 +196,14 @@ func (s *Server) handleGetAllConversations(w http.ResponseWriter, r *http.Reques
 			"hasMore": hasMore,
 		},
 	}
-	s.cache.Set(cacheKey, resp)
+	entry, err := middleware.EncodeCachedJSON(resp)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "Failed to encode conversations")
+		return
+	}
+	s.cache.Set(cacheKey, entry)
 	w.Header().Set("X-Cache", "MISS")
-	middleware.WriteJSONWithETag(w, r, http.StatusOK, resp)
+	middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
 }
 
 func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request) {
@@ -462,8 +469,12 @@ func (s *Server) handleRemoveReaction(w http.ResponseWriter, r *http.Request) {
 		Emoji string `json:"emoji"`
 	}
 	_ = middleware.DecodeJSON(r, &body)
+	emoji := strings.TrimSpace(body.Emoji)
+	if emoji == "" {
+		emoji = strings.TrimSpace(r.URL.Query().Get("emoji"))
+	}
 
-	chatID, otherUserID, reactions, err := s.store.RemoveMessageReaction(ctx, messageID, userID, body.Emoji)
+	chatID, otherUserID, reactions, err := s.store.RemoveMessageReaction(ctx, messageID, userID, emoji)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrNotFound):

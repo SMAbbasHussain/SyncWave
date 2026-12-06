@@ -176,9 +176,11 @@ func (s *Server) handleGetFriends(w http.ResponseWriter, r *http.Request) {
 
 	cacheKey := "friends:" + userID
 	if cached, ok := s.cache.Get(cacheKey); ok {
-		w.Header().Set("X-Cache", "HIT")
-		middleware.WriteJSONWithETag(w, r, http.StatusOK, cached)
-		return
+		if entry, ok2 := cached.(*middleware.CachedJSON); ok2 {
+			w.Header().Set("X-Cache", "HIT")
+			middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
+			return
+		}
 	}
 
 	friends, err := s.store.GetFriends(ctx, userID)
@@ -191,9 +193,14 @@ func (s *Server) handleGetFriends(w http.ResponseWriter, r *http.Request) {
 			friends[i].Status = "online"
 		}
 	}
-	s.cache.Set(cacheKey, friends)
+	entry, err := middleware.EncodeCachedJSON(friends)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "Failed to encode friends")
+		return
+	}
+	s.cache.Set(cacheKey, entry)
 	w.Header().Set("X-Cache", "MISS")
-	middleware.WriteJSONWithETag(w, r, http.StatusOK, friends)
+	middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
 }
 
 func (s *Server) handleGetIncomingRequests(w http.ResponseWriter, r *http.Request) {

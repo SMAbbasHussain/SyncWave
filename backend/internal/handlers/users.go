@@ -36,9 +36,11 @@ func (s *Server) handleGetCurrentUser(w http.ResponseWriter, r *http.Request) {
 
 	cacheKey := "user:" + userID
 	if cached, ok := s.cache.Get(cacheKey); ok {
-		w.Header().Set("X-Cache", "HIT")
-		middleware.WriteJSONWithETag(w, r, http.StatusOK, cached)
-		return
+		if entry, ok2 := cached.(*middleware.CachedJSON); ok2 {
+			w.Header().Set("X-Cache", "HIT")
+			middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
+			return
+		}
 	}
 
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -55,9 +57,14 @@ func (s *Server) handleGetCurrentUser(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"user":    formatUserPayload(user, s.hub.IsUserOnline(userID)),
 	}
-	s.cache.Set(cacheKey, resp)
+	entry, err := middleware.EncodeCachedJSON(resp)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "Failed to encode profile")
+		return
+	}
+	s.cache.Set(cacheKey, entry)
 	w.Header().Set("X-Cache", "MISS")
-	middleware.WriteJSONWithETag(w, r, http.StatusOK, resp)
+	middleware.WriteCachedJSON(w, r, http.StatusOK, entry)
 }
 
 func (s *Server) handleGetBlockedUsers(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +135,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	s.invalidateUserCache(userID)
 	s.cache.DeletePrefix("convs:")
 	s.cache.DeletePrefix("friends:")
+	s.cache.DeletePrefix("groups:")
 
 	if body.Status != nil {
 		if friendIDs, err := s.store.GetFriendIDs(ctx, userID); err == nil {

@@ -35,22 +35,36 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// AuthManager issues, verifies, and revokes HS256 JWT tokens.
+// AuthManager issues, verifies, and revokes HS256 JWT tokens with a zero-DB hot path.
 type AuthManager struct {
 	secret []byte
 	ttl    time.Duration
 	store  *store.Store
+
+	mu          sync.RWMutex
+	revoked     map[string]time.Time // tokenHash -> expiresAt
+	activeUsers map[string]time.Time // userID -> verifiedUntil
 }
 
 func NewAuthManager(secret string, ttl time.Duration, st *store.Store) *AuthManager {
 	if ttl <= 0 {
 		ttl = 7 * 24 * time.Hour
 	}
-	return &AuthManager{
-		secret: []byte(secret),
-		ttl:    ttl,
-		store:  st,
+	am := &AuthManager{
+		secret:      []byte(secret),
+		ttl:         ttl,
+		store:       st,
+		revoked:     make(map[string]time.Time),
+		activeUsers: make(map[string]time.Time),
 	}
+	if st != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if existing, err := st.ListActiveRevokedTokens(ctx); err == nil {
+			am.revoked = existing
+		}
+		cancel()
+	}
+	return am
 }
 
 // GenerateToken mints a signed JWT with expiration and unique ID.
@@ -94,24 +108,49 @@ func (a *AuthManager) VerifyToken(ctx context.Context, rawToken string) (*Claims
 		return nil, errors.New("invalid token claims")
 	}
 
-	if a.store != nil {
-		revoked, err := a.store.IsTokenRevoked(ctx, HashToken(clean))
-		if err != nil || revoked {
-			return nil, errors.New("token has been revoked")
-		}
+	hash := HashToken(clean)
+	a.mu.RLock()
+	_, isRevoked := a.revoked[hash]
+	a.mu.RUnlock()
+	if isRevoked {
+		return nil, errors.New("token has been revoked")
 	}
 	return claims, nil
 }
 
-// Revoke adds the token's SHA-256 hash to the persistent denylist.
+// Revoke adds the token's SHA-256 hash to both the in-memory set and persistent SQLite denylist.
 func (a *AuthManager) Revoke(ctx context.Context, rawToken string, exp time.Time) error {
-	if a.store == nil || rawToken == "" {
+	if rawToken == "" {
 		return nil
 	}
 	if exp.IsZero() {
 		exp = time.Now().UTC().Add(a.ttl)
 	}
-	return a.store.RevokeToken(ctx, HashToken(rawToken), exp)
+	hash := HashToken(rawToken)
+	a.mu.Lock()
+	a.revoked[hash] = exp
+	a.mu.Unlock()
+	if a.store == nil {
+		return nil
+	}
+	return a.store.RevokeToken(ctx, hash, exp)
+}
+
+// PruneMemory removes expired entries from the in-memory revocation and user caches.
+func (a *AuthManager) PruneMemory() {
+	now := time.Now().UTC()
+	a.mu.Lock()
+	for k, exp := range a.revoked {
+		if exp.Before(now) {
+			delete(a.revoked, k)
+		}
+	}
+	for k, exp := range a.activeUsers {
+		if exp.Before(now) {
+			delete(a.activeUsers, k)
+		}
+	}
+	a.mu.Unlock()
 }
 
 func HashToken(raw string) string {
@@ -133,9 +172,18 @@ func (a *AuthManager) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if a.store != nil {
-			if _, err := a.store.GetUserByID(r.Context(), claims.UserID); err != nil {
-				WriteError(w, http.StatusUnauthorized, "User not found")
-				return
+			now := time.Now().UTC()
+			a.mu.RLock()
+			until, cached := a.activeUsers[claims.UserID]
+			a.mu.RUnlock()
+			if !cached || now.After(until) {
+				if _, err := a.store.GetUserByID(r.Context(), claims.UserID); err != nil {
+					WriteError(w, http.StatusUnauthorized, "User not found")
+					return
+				}
+				a.mu.Lock()
+				a.activeUsers[claims.UserID] = now.Add(60 * time.Second)
+				a.mu.Unlock()
 			}
 		}
 
@@ -308,7 +356,7 @@ func ClientIP(r *http.Request) string {
 	return r.RemoteAddr
 }
 
-// Gzip compresses responses when the client accepts gzip, excluding WS and SSE.
+// Gzip lazily compresses responses when the client accepts gzip, excluding WS, SSE, 204, and 304.
 func Gzip(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
@@ -317,48 +365,65 @@ func Gzip(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
-		if err != nil {
-			next.ServeHTTP(w, r)
-			return
-		}
-		defer gz.Close()
-
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-		w.Header().Del("Content-Length")
-
-		grw := &gzipResponseWriter{ResponseWriter: w, Writer: gz}
+		grw := &gzipResponseWriter{ResponseWriter: w}
+		defer grw.close()
 		next.ServeHTTP(grw, r)
 	})
 }
 
 type gzipResponseWriter struct {
 	http.ResponseWriter
-	io.Writer
+	gz          *gzip.Writer
 	wroteHeader bool
+	skipGzip    bool
 }
 
 func (g *gzipResponseWriter) WriteHeader(code int) {
-	if !g.wroteHeader {
-		g.wroteHeader = true
-		if code == http.StatusNoContent || code == http.StatusNotModified {
-			g.Header().Del("Content-Encoding")
-		}
-		g.ResponseWriter.WriteHeader(code)
+	if g.wroteHeader {
+		return
 	}
+	g.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || code < 200 {
+		g.skipGzip = true
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.Header().Del("Content-Length")
+	g.ResponseWriter.WriteHeader(code)
 }
 
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	if !g.wroteHeader {
 		g.WriteHeader(http.StatusOK)
 	}
-	return g.Writer.Write(b)
+	if g.skipGzip {
+		return g.ResponseWriter.Write(b)
+	}
+	if g.gz == nil {
+		gz, err := gzip.NewWriterLevel(g.ResponseWriter, gzip.BestSpeed)
+		if err != nil {
+			g.skipGzip = true
+			return g.ResponseWriter.Write(b)
+		}
+		g.gz = gz
+	}
+	return g.gz.Write(b)
 }
 
 func (g *gzipResponseWriter) Flush() {
+	if g.gz != nil {
+		_ = g.gz.Flush()
+	}
 	if f, ok := g.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
+	}
+}
+
+func (g *gzipResponseWriter) close() {
+	if g.gz != nil {
+		_ = g.gz.Close()
 	}
 }
 
@@ -389,25 +454,47 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(data)
 }
 
-// WriteJSONWithETag computes a weak ETag for cacheable GET responses and returns
-// 304 Not Modified when the client's If-None-Match header matches.
-func WriteJSONWithETag(w http.ResponseWriter, r *http.Request, status int, v any) {
+// CachedJSON stores pre-encoded JSON bytes and their precomputed weak ETag for zero-allocation cache hits.
+type CachedJSON struct {
+	Body []byte
+	ETag string
+}
+
+// EncodeCachedJSON marshals v once and precomputes its weak ETag.
+func EncodeCachedJSON(v any) (*CachedJSON, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		WriteError(w, http.StatusInternalServerError, "Failed to encode response")
-		return
+		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	etag := `W/"` + hex.EncodeToString(sum[:12]) + `"`
-	w.Header().Set("ETag", etag)
+	return &CachedJSON{
+		Body: data,
+		ETag: `W/"` + hex.EncodeToString(sum[:12]) + `"`,
+	}, nil
+}
+
+// WriteCachedJSON serves a pre-encoded JSON entry with ETag 304 support and zero JSON re-marshaling.
+func WriteCachedJSON(w http.ResponseWriter, r *http.Request, status int, entry *CachedJSON) {
+	w.Header().Set("ETag", entry.ETag)
 	w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
-	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm == etag {
+	if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm == entry.ETag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(data)
+	_, _ = w.Write(entry.Body)
+}
+
+// WriteJSONWithETag computes a weak ETag for cacheable GET responses and returns
+// 304 Not Modified when the client's If-None-Match header matches.
+func WriteJSONWithETag(w http.ResponseWriter, r *http.Request, status int, v any) {
+	entry, err := EncodeCachedJSON(v)
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "Failed to encode response")
+		return
+	}
+	WriteCachedJSON(w, r, status, entry)
 }
 
 // WriteError returns a consistent JSON error body compatible with both error and message readers.

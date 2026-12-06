@@ -19,8 +19,9 @@ import (
 )
 
 var (
-	emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
-	phoneRegex = regexp.MustCompile(`^[+\d()\s.\-]{7,20}$`)
+	emailRegex    = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
+	phoneRegex    = regexp.MustCompile(`^[+\d()\s.\-]{7,20}$`)
+	dummyBcrypt, _ = bcrypt.GenerateFromPassword([]byte("syncwave-constant-time-dummy-password"), bcrypt.DefaultCost)
 )
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +176,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	user, err := s.store.GetUserByEmail(ctx, email)
 	if err != nil {
-		// Record failed attempt even for unknown email to prevent timing/enumeration leaks.
+		// Equalize timing against unknown accounts to prevent email enumeration side-channels.
+		_ = bcrypt.CompareHashAndPassword(dummyBcrypt, []byte(body.Password))
 		_, _ = s.store.RecordFailedLogin(ctx, email, middleware.ClientIP(r), r.UserAgent())
 		middleware.WriteError(w, http.StatusUnauthorized, "Invalid email or password")
 		return

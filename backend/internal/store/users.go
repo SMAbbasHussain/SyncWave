@@ -256,6 +256,25 @@ func (s *Store) PruneExpiredRevokedTokens(ctx context.Context) (int64, error) {
 	return res.RowsAffected()
 }
 
+// ListActiveRevokedTokens returns all non-expired revoked token hashes for fast startup hydration.
+func (s *Store) ListActiveRevokedTokens(ctx context.Context) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT token_hash, expires_at FROM revoked_tokens WHERE expires_at >= ?`, formatTime(time.Now().UTC()))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]time.Time)
+	for rows.Next() {
+		var h, exp string
+		if err := rows.Scan(&h, &exp); err != nil {
+			return nil, err
+		}
+		out[h] = parseTime(exp)
+	}
+	return out, rows.Err()
+}
+
 // BlockUser atomically blocks targetUserID, removes mutual friendship, and deletes any pending friend requests.
 func (s *Store) BlockUser(ctx context.Context, blockerID, targetUserID string) error {
 	if blockerID == targetUserID {
