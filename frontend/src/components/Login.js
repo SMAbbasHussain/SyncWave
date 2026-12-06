@@ -20,7 +20,7 @@ function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const recaptchaSiteKey = process.env.REACT_APP_RECAPTCHA_KEY || "";
+  const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_KEY || import.meta.env.REACT_APP_RECAPTCHA_KEY || "";
   const recaptchaRequired = Boolean(authConfig.recaptchaEnabled && recaptchaSiteKey);
 
   useEffect(() => {

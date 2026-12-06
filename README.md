@@ -259,13 +259,13 @@ go vet ./...
 go test -count=1 ./...
 go test -run=^$ -bench=. -benchmem ./internal/handlers
 
-# Frontend unit tests and strict zero-warning production build
+# Frontend unit tests (Vitest) and production build (Vite)
 cd ../frontend
-CI=true npm test -- --watchAll=false
-CI=true npm run build
+npm test
+npm run build
 ```
 
-*(On Windows PowerShell, quote `-bench=.` as `"-bench=."` and set `$env:CI="true"` before running `npm` commands.)*
+*(On Windows PowerShell, quote `-bench=.` as `"-bench=."`.)*
 
 ### Measured Benchmarks
 
@@ -275,4 +275,5 @@ CI=true npm run build
 | `BenchmarkGetAllConversationsCached` (after zero-DB auth + pre-encoded ETag cache) | Windows 11, Intel i7-1185G7 | **`16,799 ns/op`** · `7,500 B/op` · `86 allocs/op` (~59.5k req/s, **5.2× faster**) |
 | `BenchmarkGetAllConversationsCached` (static Linux binary) | Ubuntu Linux x86_64, Intel i7-7500U | **`19,910 ns/op`** · `7,495 B/op` · `86 allocs/op` (~50.2k req/s) |
 | Live TCP Loopback Burst (`500 reqs`, `20` parallel Node `fetch` workers) | Ubuntu Linux x86_64, Intel i7-7500U | `504.8 ms` total · **`990 req/s`** · p50 `19.3 ms` · p95 `29.1 ms` · p99 `36.4 ms` |
+| **Vite Production Build** (`frontend/build`, 133 npm packages, `0` vulnerabilities) | Vite 8.4.1 (Rolldown + Oxc) | `3.52 s` build · `152.9 kB` JS gzip · `23.1 kB` CSS gzip |
 | Full Browser Cold Reload (`/homepage`, zero external font/CDN fetches) | Localhost SPA via `STATIC_DIR` | **`231 ms`** (`0` console errors, `0` failed requests) |

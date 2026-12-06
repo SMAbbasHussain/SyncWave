@@ -15,7 +15,7 @@ function normalizeBaseURL(raw) {
   return 'http://localhost:5000';
 }
 
-export const API_BASE_URL = normalizeBaseURL(process.env.REACT_APP_API_URL);
+export const API_BASE_URL = normalizeBaseURL(import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL);
 
 export const WS_BASE_URL = API_BASE_URL.replace(/^http/i, 'ws');
 
