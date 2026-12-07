@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'frontend/**'
       - '.github/workflows/deploy-server.yml'
   workflow_dispatch:
 
@@ -24,50 +23,34 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install, test, and build frontend
-        working-directory: frontend
-        run: |
-          set -euo pipefail
-          npm ci --no-audit --no-fund
-          npm test
-          npm run build
-          test -f build/index.html
-
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.27.x'
           cache-dependency-path: backend/go.sum
 
-      - name: Vet, test, and build linux/arm64 backend binary
+      - name: Vet and test Go backend
         working-directory: backend
         run: |
           set -euo pipefail
           go vet ./...
           go test -race -count=1 ./...
+
+      - name: Build linux/arm64 backend binary
+        working-directory: backend
+        run: |
+          set -euo pipefail
           mkdir -p bin
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o bin/syncwave ./cmd/server
           chmod +x bin/syncwave
           file bin/syncwave
 
-      - name: Package frontend static bundle
-        run: |
-          set -euo pipefail
-          tar -czf /tmp/syncwave-frontend.tar.gz -C frontend build
-
-      - name: Deploy binary and SPA bundle to Oracle Cloud ARM (big-arm)
+      - name: Deploy binary to Oracle Cloud ARM (big-arm)
         env:
           ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
           ORACLE_HOST: ${{ vars.ORACLE_HOST || '140.245.24.255' }}
           ORACLE_USER: ${{ vars.ORACLE_USER || 'ubuntu' }}
-          ORACLE_APP_DIR: ${{ vars.ORACLE_APP_DIR || '/home/ubuntu/SyncWave' }}
+          ORACLE_SERVER_DIR: ${{ vars.ORACLE_SERVER_DIR || '/home/ubuntu/SyncWave/backend' }}
           ORACLE_HOST_KEY: ${{ vars.ORACLE_HOST_KEY || '140.245.24.255 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF9VRvpBndz50BlvOuZfH0keYoze0VOzOALqz+sC7rio' }}
         run: |
           set -euo pipefail
@@ -85,36 +68,22 @@ jobs:
 
           SSH_OPTS="-i $HOME/.ssh/deploy_key -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes"
 
-          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "mkdir -p '$ORACLE_APP_DIR/backend/bin' '$ORACLE_APP_DIR/backend/data/uploads' '$ORACLE_APP_DIR/frontend'"
-          scp $SSH_OPTS backend/bin/syncwave "$ORACLE_USER@$ORACLE_HOST:$ORACLE_APP_DIR/backend/bin/syncwave.new"
-          scp $SSH_OPTS /tmp/syncwave-frontend.tar.gz "$ORACLE_USER@$ORACLE_HOST:/tmp/syncwave-frontend.tar.gz"
+          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "mkdir -p '$ORACLE_SERVER_DIR/bin' '$ORACLE_SERVER_DIR/data/uploads'"
+          scp $SSH_OPTS backend/bin/syncwave "$ORACLE_USER@$ORACLE_HOST:$ORACLE_SERVER_DIR/bin/syncwave.new"
 
-          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "APP_DIR='$ORACLE_APP_DIR' bash -s" <<'REMOTE'
+          ssh $SSH_OPTS "$ORACLE_USER@$ORACLE_HOST" "SERVER_DIR='$ORACLE_SERVER_DIR' bash -s" <<'REMOTE'
           set -euo pipefail
           export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
-
-          # Stage and atomically swap frontend/build without touching backend/.env or backend/data/
-          rm -rf "$APP_DIR/frontend/.staging" "$APP_DIR/frontend/build.old"
-          mkdir -p "$APP_DIR/frontend/.staging"
-          tar -xzf /tmp/syncwave-frontend.tar.gz -C "$APP_DIR/frontend/.staging"
-          rm -f /tmp/syncwave-frontend.tar.gz
-          test -f "$APP_DIR/frontend/.staging/build/index.html"
-          [ -d "$APP_DIR/frontend/build" ] && mv "$APP_DIR/frontend/build" "$APP_DIR/frontend/build.old"
-          mv "$APP_DIR/frontend/.staging/build" "$APP_DIR/frontend/build"
-          rmdir "$APP_DIR/frontend/.staging"
-
-          # Swap Go binary and restart PM2 service
-          cd "$APP_DIR/backend"
+          cd "$SERVER_DIR"
           chmod +x bin/syncwave.new
           mv -f bin/syncwave.new bin/syncwave
 
           if pm2 describe syncwave >/dev/null 2>&1; then
             pm2 restart syncwave --update-env
           else
-            pm2 start ./bin/syncwave --name syncwave --interpreter none --cwd "$APP_DIR/backend"
+            pm2 start ./bin/syncwave --name syncwave --interpreter none --cwd "$SERVER_DIR"
           fi
           pm2 save
-          rm -rf "$APP_DIR/frontend/build.old"
 
           for _ in $(seq 1 30); do
             if READY=$(curl -fsS http://127.0.0.1:8082/api/health 2>/dev/null); then
@@ -135,11 +104,9 @@ jobs:
           for _ in $(seq 1 10); do
             if RESP=$(curl -fsS "$ORACLE_PUBLIC_URL/api/health" 2>/dev/null); then
               echo "Public health OK: $RESP"
-              curl -fsS "$ORACLE_PUBLIC_URL/" | grep -qi "<html"
-              echo "Public SPA index OK"
               exit 0
             fi
             sleep 1
           done
-          echo "ERROR: Public endpoint $ORACLE_PUBLIC_URL failed health check." >&2
+          echo "ERROR: Public endpoint $ORACLE_PUBLIC_URL/api/health failed health check." >&2
           exit 1

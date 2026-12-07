@@ -77,7 +77,7 @@ Every HTTP request passes through the middleware stack in outer-to-inner order (
 ```text
 SyncWave/
 ├── .github/workflows/
-│   └── deploy-server.yml            # CI/CD: frontend test+build, Go race tests, arm64 deploy to big-arm
+│   └── deploy-server.yml            # CI/CD: Go backend race tests + arm64 deploy to big-arm
 ├── backend/
 │   ├── cmd/server/
 │   │   └── main.go                  # Server wiring, HTTP timeouts, 1m maintenance worker, graceful SIGTERM shutdown
@@ -193,17 +193,18 @@ go build -trimpath -ldflags="-s -w" -o syncwave-linux ./cmd/server
 
 ---
 
-## Production Deployment (Oracle Cloud ARM64)
+## Production Deployment (Vercel Frontend + Oracle Cloud ARM64 Backend)
 
-SyncWave is deployed as a single **Go `linux/arm64` binary** serving both the API/WebSocket hub and the built Vite React SPA (`STATIC_DIR`) behind **Caddy** auto-HTTPS on the Oracle Cloud Always Free ARM64 host (`big-arm`, `140.245.24.255`):
+In production, the React frontend is hosted on **Vercel** and talks to the standalone **Go `linux/arm64` backend** behind **Caddy** auto-HTTPS on the Oracle Cloud Always Free ARM64 host (`big-arm`, `140.245.24.255`):
 
 | Component | Production Value |
 | :--- | :--- |
-| **Public URL** | `https://syncwave.140-245-24-255.sslip.io` |
+| **Frontend (Vercel)** | `https://sync-wave-tan.vercel.app` (`VITE_API_URL=https://syncwave.140-245-24-255.sslip.io`) |
+| **Backend API Base URL** | `https://syncwave.140-245-24-255.sslip.io` |
 | **WebSocket Endpoint** | `wss://syncwave.140-245-24-255.sslip.io/ws` |
 | **Health Check** | `GET https://syncwave.140-245-24-255.sslip.io/api/health` |
 | **Process Manager** | PM2 (`syncwave`) on loopback port `8082`, reverse-proxied by Caddy (Let's Encrypt TLS) |
-| **Host Paths** | Binary: `/home/ubuntu/SyncWave/backend/bin/syncwave` · SPA: `/home/ubuntu/SyncWave/frontend/build` · SQLite & uploads: `/home/ubuntu/SyncWave/backend/data/` |
+| **Host Paths** | Binary: `/home/ubuntu/SyncWave/backend/bin/syncwave` · SQLite & uploads: `/home/ubuntu/SyncWave/backend/data/` |
 
 ### Production Environment (`/home/ubuntu/SyncWave/backend/.env`)
 
@@ -213,21 +214,19 @@ APP_ENV=production
 DATA_DIR=/home/ubuntu/SyncWave/backend/data
 DB_PATH=/home/ubuntu/SyncWave/backend/data/syncwave.db
 UPLOAD_DIR=/home/ubuntu/SyncWave/backend/data/uploads
-STATIC_DIR=/home/ubuntu/SyncWave/frontend/build
-CLIENT_URLS=https://syncwave.140-245-24-255.sslip.io
+CLIENT_URLS=https://sync-wave-tan.vercel.app
 ```
 
 SQLite WAL data, content-addressed uploads, and the auto-generated `data/.jwt_secret` persist across deploys. Optional integrations (`GROQ_API_KEY`, `OLLAMA_URL`, Google OAuth, reCAPTCHA, Web Push VAPID keys) can be added to `/home/ubuntu/SyncWave/backend/.env` and applied with `pm2 restart syncwave --update-env`.
 
 ### Automated CI/CD (`.github/workflows/deploy-server.yml`)
 
-Pushes to `main` touching `backend/**`, `frontend/**`, or `.github/workflows/deploy-server.yml` (or manual `workflow_dispatch` runs):
-1. Run `npm ci`, `npm test` (Vitest), and `npm run build` (Vite) on Node 22.
-2. Run `go vet ./...`, `go test -race -count=1 ./...`, and cross-compile `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
-3. Atomically swap `frontend/build` and `backend/bin/syncwave` on `big-arm` over SSH with a pinned ED25519 host key (preserving `backend/.env` and `backend/data/`).
-4. Restart PM2 (`syncwave`) and verify both `http://127.0.0.1:8082/api/health` and public HTTPS readiness (`https://syncwave.140-245-24-255.sslip.io/api/health` + SPA `/`).
+Pushes to `main` touching `backend/**` or `.github/workflows/deploy-server.yml` (or manual `workflow_dispatch` runs):
+1. Run `go vet ./...`, `go test -race -count=1 ./...`, and cross-compile `CGO_ENABLED=0 GOOS=linux GOARCH=arm64`.
+2. Atomically swap `backend/bin/syncwave` on `big-arm` over SSH with a pinned ED25519 host key (preserving `backend/.env` and `backend/data/`).
+3. Restart PM2 (`syncwave`) and verify both `http://127.0.0.1:8082/api/health` and public HTTPS readiness (`https://syncwave.140-245-24-255.sslip.io/api/health`).
 
-To enable automated deploys on GitHub, add the repository secret **`ORACLE_SSH_KEY`** (deploy private key authorized on `ubuntu@140.245.24.255`). Optional repository variables `ORACLE_HOST`, `ORACLE_USER`, `ORACLE_APP_DIR`, `ORACLE_HOST_KEY`, and `ORACLE_PUBLIC_URL` override the defaults.
+To enable automated deploys on GitHub, add the repository secret **`ORACLE_SSH_KEY`** (deploy private key authorized on `ubuntu@140.245.24.255`). Optional repository variables `ORACLE_HOST`, `ORACLE_USER`, `ORACLE_SERVER_DIR`, `ORACLE_HOST_KEY`, and `ORACLE_PUBLIC_URL` override the defaults.
 
 ---
 
