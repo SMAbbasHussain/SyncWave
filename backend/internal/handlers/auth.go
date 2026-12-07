@@ -26,16 +26,20 @@ var (
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 	aiProvider := "local"
+	aiModel := "local-offline"
 	if s.cfg.OllamaURL != "" {
 		aiProvider = "ollama"
+		aiModel = s.cfg.OllamaModel
 	} else if s.cfg.GroqAPIKey != "" {
 		aiProvider = "groq"
+		aiModel = s.cfg.AIModel
 	}
 	middleware.WriteJSONWithETag(w, r, http.StatusOK, map[string]any{
 		"recaptchaEnabled": s.cfg.Env == "production" && s.cfg.RecaptchaSecretKey != "",
 		"googleEnabled":    s.cfg.GoogleClientID != "" && s.cfg.GoogleClientSecret != "",
 		"pushEnabled":      s.cfg.VAPIDPublicKey != "" && s.cfg.VAPIDPrivateKey != "",
 		"aiProvider":       aiProvider,
+		"aiModel":          aiModel,
 	})
 }
 

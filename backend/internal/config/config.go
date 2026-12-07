@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+const (
+	// DefaultGroqModel is Groq's current flagship production text/reasoning model.
+	// Note: llama-3.3-70b-versatile was decommissioned for free/dev tiers in Aug 2026.
+	DefaultGroqModel = "openai/gpt-oss-120b"
+	// DefaultOllamaModel is the default local chat model tag for Ollama.
+	DefaultOllamaModel = "qwen3:8b"
+)
+
+// DefaultGroqFallbackModels lists current Groq production models tried if the primary
+// configured model returns a model-not-found or deprecation error.
+var DefaultGroqFallbackModels = []string{
+	"openai/gpt-oss-20b",
+	"qwen/qwen3.8-27b",
+	"llama-3.1-8b-instant",
+}
+
 // Config holds all runtime settings for the SyncWave Go backend.
 // Every value has a safe local-first default so the server runs out-of-the-box
 // without external cloud services.
@@ -100,11 +116,11 @@ func Load(envPaths ...string) (*Config, error) {
 		VAPIDSubject:       strings.TrimSpace(os.Getenv("VAPID_SUBJECT")),
 		VAPIDPublicKey:     strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
 		VAPIDPrivateKey:    strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
-		GroqAPIURL:         getEnv("GROK_API", "https://api.groq.com/openai/v1/chat/completions"),
+		GroqAPIURL:         getEnv("GROQ_API_URL", getEnv("GROK_API", "https://api.groq.com/openai/v1/chat/completions")),
 		GroqAPIKey:         strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
-		AIModel:            getEnv("AI_MODEL", "llama-3.3-70b-versatile"),
+		AIModel:            getEnv("AI_MODEL", getEnv("GROQ_MODEL", DefaultGroqModel)),
 		OllamaURL:          strings.TrimSpace(os.Getenv("OLLAMA_URL")),
-		OllamaModel:        getEnv("OLLAMA_MODEL", "llama3.2"),
+		OllamaModel:        getEnv("OLLAMA_MODEL", DefaultOllamaModel),
 		CacheTTL:           time.Duration(cacheTTLSecs) * time.Second,
 		CacheMaxEntries:    cacheMax,
 	}, nil

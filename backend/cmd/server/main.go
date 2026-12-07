@@ -23,7 +23,7 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
 
-	cfg, err := config.Load(".env")
+	cfg, err := config.Load(".env", "backend/.env", "../.env")
 	if err != nil {
 		slog.Error("failed to load configuration", "err", err)
 		os.Exit(1)

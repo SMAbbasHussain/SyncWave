@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"syncwave/backend/internal/config"
 	"syncwave/backend/internal/middleware"
 	"syncwave/backend/internal/models"
 	"syncwave/backend/internal/store"
@@ -277,9 +279,9 @@ func (s *Server) handleAICompletion(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.store.AppendAIMessage(ctx, userID, "user", last.Content)
 	}
 
-	reply, provider, err := s.generateAIReply(ctx, body.Messages)
+	reply, provider, model, err := s.generateAIReply(ctx, body.Messages)
 	if err != nil {
-		middleware.WriteError(w, http.StatusBadGateway, "AI service error: "+err.Error())
+		middleware.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 
@@ -287,6 +289,7 @@ func (s *Server) handleAICompletion(w http.ResponseWriter, r *http.Request) {
 
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider": provider,
+		"model":    model,
 		"choices": []map[string]any{
 			{
 				"index": 0,
@@ -322,14 +325,30 @@ func (s *Server) handleAIStreamCompletion(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Try upstream streaming provider first; fall back cleanly to local streamed reply if unconfigured.
-	if s.cfg.GroqAPIKey != "" || s.cfg.OllamaURL != "" {
-		if full, err := s.streamFromUpstream(ctx, w, flusher, body.Messages); err == nil {
-			if strings.TrimSpace(full) != "" {
-				_, _ = s.store.AppendAIMessage(ctx, userID, "assistant", full)
+	candidates := s.aiCandidates()
+	if len(candidates) > 0 {
+		upstreamMsgs := prepareUpstreamMessages(body.Messages)
+		var lastErr error
+		for _, cand := range candidates {
+			full, err := s.streamFromCandidate(ctx, w, flusher, cand, upstreamMsgs)
+			if err == nil {
+				if strings.TrimSpace(full) != "" {
+					_, _ = s.store.AppendAIMessage(context.Background(), userID, "assistant", full)
+				}
+				return
 			}
+			slog.Warn("upstream AI stream failed", "provider", cand.provider, "model", cand.model, "err", err)
+			lastErr = err
+			if errors.Is(err, errAIUnauthorized) {
+				break
+			}
+		}
+		if errors.Is(lastErr, errAIUnauthorized) {
+			middleware.WriteError(w, http.StatusBadGateway, "AI provider rejected the configured API key. Check GROQ_API_KEY in backend/.env.")
 			return
 		}
+		middleware.WriteError(w, http.StatusBadGateway, "Configured AI provider is unavailable or rejected the request. Check server logs and AI_MODEL.")
+		return
 	}
 
 	reply := generateLocalAssistantReply(body.Messages)
@@ -361,40 +380,167 @@ func (s *Server) handleAIStreamCompletion(w http.ResponseWriter, r *http.Request
 	flusher.Flush()
 }
 
-func (s *Server) generateAIReply(ctx context.Context, messages []aiChatMsg) (reply, provider string, err error) {
-	if s.cfg.OllamaURL != "" {
-		if r, e := s.callOpenAICompatible(ctx, strings.TrimRight(s.cfg.OllamaURL, "/")+"/v1/chat/completions", "", s.cfg.OllamaModel, messages); e == nil {
-			return r, "ollama", nil
-		}
-	}
-	if s.cfg.GroqAPIKey != "" {
-		if r, e := s.callOpenAICompatible(ctx, s.cfg.GroqAPIURL, s.cfg.GroqAPIKey, s.cfg.AIModel, messages); e == nil {
-			return r, "groq", nil
-		}
-	}
-	return generateLocalAssistantReply(messages), "local", nil
+var errAIUnauthorized = errors.New("upstream AI API key unauthorized")
+
+type aiCandidate struct {
+	provider string
+	endpoint string
+	apiKey   string
+	model    string
+	isGroq   bool
 }
 
-func (s *Server) callOpenAICompatible(ctx context.Context, endpoint, apiKey, model string, messages []aiChatMsg) (string, error) {
-	payload, _ := json.Marshal(map[string]any{
-		"model":       model,
+func (s *Server) aiCandidates() []aiCandidate {
+	var out []aiCandidate
+	if s.cfg.OllamaURL != "" {
+		model := strings.TrimSpace(s.cfg.OllamaModel)
+		if model == "" {
+			model = config.DefaultOllamaModel
+		}
+		out = append(out, aiCandidate{
+			provider: "ollama",
+			endpoint: strings.TrimRight(s.cfg.OllamaURL, "/") + "/v1/chat/completions",
+			model:    model,
+			isGroq:   false,
+		})
+	}
+	if s.cfg.GroqAPIKey != "" {
+		primary := strings.TrimSpace(s.cfg.AIModel)
+		if primary == "" {
+			primary = config.DefaultGroqModel
+		}
+		seen := map[string]bool{primary: true}
+		modelsToTry := []string{primary}
+		for _, fb := range config.DefaultGroqFallbackModels {
+			if !seen[fb] {
+				seen[fb] = true
+				modelsToTry = append(modelsToTry, fb)
+			}
+		}
+		for _, m := range modelsToTry {
+			out = append(out, aiCandidate{
+				provider: "groq",
+				endpoint: s.cfg.GroqAPIURL,
+				apiKey:   s.cfg.GroqAPIKey,
+				model:    m,
+				isGroq:   true,
+			})
+		}
+	}
+	return out
+}
+
+// prepareUpstreamMessages bounds context size (OWASP LLM10) and strips client-supplied
+// system roles so callers cannot override server-side instructions (OWASP LLM01/LLM07).
+func prepareUpstreamMessages(messages []aiChatMsg) []aiChatMsg {
+	const (
+		maxHistoryMsgs = 30
+		maxMsgChars    = 4000
+		maxTotalChars  = 24000
+	)
+	cleaned := make([]aiChatMsg, 0, len(messages))
+	for _, m := range messages {
+		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		c := strings.TrimSpace(m.Content)
+		if c == "" {
+			continue
+		}
+		if len(c) > maxMsgChars {
+			c = c[:maxMsgChars]
+		}
+		cleaned = append(cleaned, aiChatMsg{Role: m.Role, Content: c})
+	}
+	if len(cleaned) > maxHistoryMsgs {
+		cleaned = cleaned[len(cleaned)-maxHistoryMsgs:]
+	}
+	total := 0
+	start := len(cleaned)
+	for i := len(cleaned) - 1; i >= 0; i-- {
+		if total+len(cleaned[i].Content) > maxTotalChars && start < len(cleaned) {
+			break
+		}
+		total += len(cleaned[i].Content)
+		start = i
+	}
+	cleaned = cleaned[start:]
+
+	out := make([]aiChatMsg, 0, len(cleaned)+1)
+	out = append(out, aiChatMsg{
+		Role:    "system",
+		Content: "You are SyncWave's helpful, concise AI assistant.",
+	})
+	out = append(out, cleaned...)
+	return out
+}
+
+func buildChatCompletionPayload(cand aiCandidate, messages []aiChatMsg, stream bool) ([]byte, error) {
+	reqBody := map[string]any{
+		"model":       cand.model,
 		"messages":    messages,
 		"temperature": 0.7,
-		"max_tokens":  1024,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	}
+	if stream {
+		reqBody["stream"] = true
+	}
+	if cand.isGroq {
+		reqBody["max_completion_tokens"] = 2048
+		if strings.HasPrefix(cand.model, "openai/gpt-oss-") {
+			reqBody["reasoning_effort"] = "low"
+		}
+	} else {
+		reqBody["max_tokens"] = 1024
+	}
+	return json.Marshal(reqBody)
+}
+
+func (s *Server) generateAIReply(ctx context.Context, messages []aiChatMsg) (reply, provider, model string, err error) {
+	candidates := s.aiCandidates()
+	if len(candidates) == 0 {
+		return generateLocalAssistantReply(messages), "local", "local-offline", nil
+	}
+
+	upstreamMsgs := prepareUpstreamMessages(messages)
+	var lastErr error
+	for _, cand := range candidates {
+		r, e := s.callOpenAICompatible(ctx, cand, upstreamMsgs)
+		if e == nil {
+			return r, cand.provider, cand.model, nil
+		}
+		slog.Warn("upstream AI completion failed", "provider", cand.provider, "model", cand.model, "err", e)
+		lastErr = e
+		if errors.Is(e, errAIUnauthorized) {
+			break
+		}
+	}
+	if errors.Is(lastErr, errAIUnauthorized) {
+		return "", "", "", errors.New("AI provider rejected the configured API key. Check GROQ_API_KEY in backend/.env.")
+	}
+	return "", "", "", errors.New("Configured AI provider is unavailable or rejected the request. Check server logs and AI_MODEL.")
+}
+
+func (s *Server) callOpenAICompatible(ctx context.Context, cand aiCandidate, messages []aiChatMsg) (string, error) {
+	payload, err := buildChatCompletionPayload(cand, messages, false)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cand.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
+	if cand.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cand.apiKey)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", fmt.Errorf("%w: status %d", errAIUnauthorized, resp.StatusCode)
+	}
 	if resp.StatusCode >= 400 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return "", fmt.Errorf("upstream status %d: %s", resp.StatusCode, string(b))
@@ -409,43 +555,36 @@ func (s *Server) callOpenAICompatible(ctx context.Context, endpoint, apiKey, mod
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", err
 	}
-	if len(out.Choices) == 0 || out.Choices[0].Message.Content == "" {
+	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
 		return "", errors.New("empty AI response")
 	}
 	return out.Choices[0].Message.Content, nil
 }
 
-func (s *Server) streamFromUpstream(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, messages []aiChatMsg) (string, error) {
-	endpoint := s.cfg.GroqAPIURL
-	apiKey := s.cfg.GroqAPIKey
-	model := s.cfg.AIModel
-	if s.cfg.OllamaURL != "" {
-		endpoint = strings.TrimRight(s.cfg.OllamaURL, "/") + "/v1/chat/completions"
-		apiKey = ""
-		model = s.cfg.OllamaModel
+func (s *Server) streamFromCandidate(ctx context.Context, w http.ResponseWriter, flusher http.Flusher, cand aiCandidate, messages []aiChatMsg) (string, error) {
+	payload, err := buildChatCompletionPayload(cand, messages, true)
+	if err != nil {
+		return "", err
 	}
-	payload, _ := json.Marshal(map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0.7,
-		"max_tokens":  1024,
-		"stream":      true,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cand.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
+	if cand.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+cand.apiKey)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", fmt.Errorf("%w: status %d", errAIUnauthorized, resp.StatusCode)
+	}
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("upstream status %d", resp.StatusCode)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("upstream status %d: %s", resp.StatusCode, string(b))
 	}
 
 	// Only set SSE headers AFTER upstream responds cleanly!

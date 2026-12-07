@@ -250,9 +250,10 @@ Every variable is **optional**. Place overrides in `backend/.env` (see [`backend
 | `CACHE_TTL_SECONDS` | `30` | Default server-side LRU cache entry TTL. |
 | `CACHE_MAX_ENTRIES` | `2048` | Maximum entries retained in the server-side LRU cache. |
 | `OLLAMA_URL` | *(empty)* | Optional local Ollama server (e.g., `http://localhost:11434`). |
-| `OLLAMA_MODEL` | `llama3.2` | Ollama model tag when `OLLAMA_URL` is configured. |
-| `GROQ_API_KEY` | *(empty)* | Optional Groq OpenAI-compatible API key (fallback when Ollama is unset). |
-| `AI_MODEL` | `llama-3.3-70b-versatile` | Model identifier for Groq completions. |
+| `OLLAMA_MODEL` | `qwen3:8b` | Ollama model tag when `OLLAMA_URL` is configured (e.g., `qwen3:8b`, `gemma3:4b`, `llama3.3`). |
+| `GROQ_API_KEY` | *(empty)* | Optional Groq OpenAI-compatible API key (used when `OLLAMA_URL` is unset or unreachable). |
+| `GROQ_API_URL` | `https://api.groq.com/openai/v1/chat/completions` | Groq chat completions endpoint (`GROK_API` also supported as legacy alias). |
+| `AI_MODEL` | `openai/gpt-oss-120b` | Primary Groq model (`GROQ_MODEL` alias supported; automatic fallback to `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `llama-3.1-8b-instant`). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(empty)* | Enables Google OAuth 2.0 login when both are provided. |
 | `RECAPTCHA_SECRET_KEY` | *(empty)* | Enables server-side reCAPTCHA verification in production mode. |
 | `VAPID_SUBJECT` / `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | *(empty)* | Enables Web Push browser notifications when configured. |
