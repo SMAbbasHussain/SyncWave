@@ -8,7 +8,7 @@ function normalizeBaseURL(raw) {
   }
   if (typeof window !== 'undefined' && window.location && window.location.origin) {
     const { port, origin } = window.location;
-    if (port && port !== '3000' && origin.startsWith('http')) {
+    if (port !== '3000' && origin.startsWith('http')) {
       return origin.replace(/\/+$/, '');
     }
   }
