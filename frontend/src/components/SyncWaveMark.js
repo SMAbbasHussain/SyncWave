@@ -1,36 +1,17 @@
 import React from 'react';
+import appLogo from '../assets/icon.png';
 
-export function SyncWaveMark({ showText = true, size = 30 }) {
+export function SyncWaveMark({ showText = true, size = 36 }) {
   return (
     <span className="sw-brand">
-      <svg
+      <img
+        src={appLogo}
+        alt=""
         width={size}
         height={size}
-        viewBox="0 0 32 32"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
         className="sw-brand-icon"
-      >
-        <rect
-          x="1"
-          y="1"
-          width="30"
-          height="30"
-          rx="8"
-          fill="#0B1730"
-          stroke="rgba(34, 211, 238, 0.35)"
-          strokeWidth="1.5"
-        />
-        <path
-          d="M6.5 16.5C8.5 16.5 9.2 10.5 11.5 10.5C13.8 10.5 14.3 21.5 16.6 21.5C18.9 21.5 19.6 12.5 21.8 12.5C23.4 12.5 24 16.5 25.5 16.5"
-          stroke="#22D3EE"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="25.5" cy="16.5" r="1.6" fill="#38BDF8" />
-      </svg>
+      />
       {showText && <span className="sw-brand-wordmark">SyncWave</span>}
     </span>
   );

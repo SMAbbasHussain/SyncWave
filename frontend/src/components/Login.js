@@ -186,7 +186,7 @@ function Login() {
         <aside className="sw-stage" aria-label="Interactive SyncWave mascots">
           <div className="sw-stage-top">
             <Link to="/login" className="sw-brand" aria-label="SyncWave">
-              <SyncWaveMark showText={true} size={30} />
+              <SyncWaveMark showText={true} size={36} />
             </Link>
           </div>
 
