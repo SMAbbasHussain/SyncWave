@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FiMessageSquare,
   FiShield,
@@ -21,7 +21,6 @@ const INITIAL_THREADS = {
         side: 'in',
         time: '21:14',
         text: 'Pushed the WebSocket reconnect patch to big-arm. Latency dropped to 18ms.',
-        reaction: '2',
       },
       {
         id: 'p2',
@@ -81,11 +80,13 @@ const INITIAL_THREADS = {
         author: 'Assistant',
         side: 'in',
         time: '21:16',
+        streaming: true,
         text: 'Each room derives a deterministic HMAC-SHA256 sender token and alias. History stays in a 50-message memory ring and vanishes when the room empties.',
       },
     ],
     autoReply: {
       author: 'Assistant',
+      streaming: true,
       text: 'Streaming over POST /api/ai/complete/stream with persisted per-user context.',
     },
     placeholder: 'Ask the assistant...',
@@ -102,8 +103,31 @@ export default function LandingPreview() {
   const [activeTab, setActiveTab] = useState('private');
   const [threads, setThreads] = useState(INITIAL_THREADS);
   const [draft, setDraft] = useState('');
+  const [typingTab, setTypingTab] = useState(null);
+  const replyTimerRef = useRef(null);
+  const frameRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current) {
+        window.clearTimeout(replyTimerRef.current);
+      }
+    };
+  }, []);
 
   const current = threads[activeTab];
+  const activeIndex = Math.max(
+    0,
+    TABS.findIndex((t) => t.id === activeTab)
+  );
+
+  const handlePointerMove = (e) => {
+    const el = frameRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    el.style.setProperty('--my', `${e.clientY - rect.top}px`);
+  };
 
   const handleSend = (e) => {
     e.preventDefault();
@@ -120,10 +144,12 @@ export default function LandingPreview() {
       time: timeLabel,
       text: trimmed,
       read: activeTab === 'private',
+      fresh: true,
     };
 
     const replyAuthor = current.autoReply.author;
     const replyText = current.autoReply.text;
+    const replyStreaming = Boolean(current.autoReply.streaming);
     const targetTab = activeTab;
 
     setThreads((prev) => ({
@@ -134,8 +160,14 @@ export default function LandingPreview() {
       },
     }));
     setDraft('');
+    setTypingTab(targetTab);
 
-    window.setTimeout(() => {
+    if (replyTimerRef.current) {
+      window.clearTimeout(replyTimerRef.current);
+    }
+
+    replyTimerRef.current = window.setTimeout(() => {
+      setTypingTab((prevTab) => (prevTab === targetTab ? null : prevTab));
       setThreads((prev) => ({
         ...prev,
         [targetTab]: {
@@ -148,90 +180,128 @@ export default function LandingPreview() {
               side: 'in',
               time: timeLabel,
               text: replyText,
+              streaming: replyStreaming,
+              fresh: true,
             },
           ],
         },
       }));
-    }, 320);
+    }, 440);
   };
 
   return (
-    <div className="sw-preview-frame" aria-label="Interactive messaging workspace preview">
-      <div className="sw-preview-topbar">
-        <div className="sw-preview-dots" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-        <span className="sw-preview-label">Interactive preview</span>
-        <span className="sw-preview-badge sw-mono">{current.badge}</span>
-      </div>
-
-      <div className="sw-preview-tabs" role="tablist" aria-label="Preview chat modes">
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const selected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              className={`sw-preview-tab ${selected ? 'is-active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              <Icon size={14} aria-hidden="true" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="sw-preview-header">
-        <div>
-          <div className="sw-preview-room">{current.title}</div>
-          <div className="sw-preview-sub">{current.subtitle}</div>
-        </div>
-        <span className="sw-preview-status">
-          {activeTab === 'private' && <FiClock size={13} aria-hidden="true" />}
-          {activeTab === 'anonymous' && <FiLock size={13} aria-hidden="true" />}
-          {activeTab === 'ai' && <FiCpu size={13} aria-hidden="true" />}
-          <span>{activeTab === 'anonymous' ? 'HMAC isolated' : activeTab === 'ai' ? 'Persisted thread' : 'Live sync'}</span>
-        </span>
-      </div>
-
-      <div className="sw-preview-stream">
-        {current.messages.map((msg) => (
-          <div key={msg.id} className={`sw-preview-msg ${msg.side === 'out' ? 'is-out' : 'is-in'}`}>
-            <div className="sw-preview-msg-meta">
-              <span className="sw-preview-msg-author">{msg.author}</span>
-              <span className="sw-preview-msg-time sw-tabular">{msg.time}</span>
-            </div>
-            <div className="sw-preview-msg-bubble">
-              <p>{msg.text}</p>
-              {msg.read && (
-                <span className="sw-preview-read" aria-label="Read">
-                  <FiCheck size={12} aria-hidden="true" />
-                  <FiCheck size={12} aria-hidden="true" className="sw-preview-read-second" />
-                </span>
-              )}
-            </div>
+    <div className="sw-preview-stage">
+      <div className="sw-preview-halo" aria-hidden="true" />
+      <div
+        ref={frameRef}
+        onPointerMove={handlePointerMove}
+        className="sw-preview-frame"
+        aria-label="Interactive messaging workspace preview"
+      >
+        <div className="sw-preview-topbar">
+          <div className="sw-preview-dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
           </div>
-        ))}
-      </div>
+          <span className="sw-preview-label">Interactive preview</span>
+          <span className="sw-preview-badge sw-mono">{current.badge}</span>
+        </div>
 
-      <form className="sw-preview-composer" onSubmit={handleSend}>
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={current.placeholder}
-          aria-label={current.placeholder}
-        />
-        <button type="submit" aria-label="Send preview message" className="sw-preview-send">
-          <FiSend size={15} aria-hidden="true" />
-        </button>
-      </form>
+        <div className="sw-preview-tabs" role="tablist" aria-label="Preview chat modes">
+          <span
+            className="sw-preview-tab-indicator"
+            aria-hidden="true"
+            style={{ transform: `translate3d(${activeIndex * 100}%, 0, 0)` }}
+          />
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={`sw-preview-tab ${selected ? 'is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="sw-preview-header">
+          <div>
+            <div className="sw-preview-room">{current.title}</div>
+            <div className="sw-preview-sub">{current.subtitle}</div>
+          </div>
+          <span className="sw-preview-status">
+            <span className="sw-live-dot" aria-hidden="true" />
+            {activeTab === 'private' && <FiClock size={13} aria-hidden="true" />}
+            {activeTab === 'anonymous' && <FiLock size={13} aria-hidden="true" />}
+            {activeTab === 'ai' && <FiCpu size={13} aria-hidden="true" />}
+            <span>
+              {activeTab === 'anonymous'
+                ? 'HMAC isolated'
+                : activeTab === 'ai'
+                  ? 'Persisted thread'
+                  : 'Live sync'}
+            </span>
+          </span>
+        </div>
+
+        <div className="sw-preview-stream">
+          {current.messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`sw-preview-msg ${msg.side === 'out' ? 'is-out' : 'is-in'} ${
+                msg.fresh ? 'is-fresh' : ''
+              }`}
+            >
+              <div className="sw-preview-msg-meta">
+                <span className="sw-preview-msg-author">{msg.author}</span>
+                <span className="sw-preview-msg-time sw-tabular">{msg.time}</span>
+              </div>
+              <div className="sw-preview-msg-bubble">
+                <p>
+                  {msg.text}
+                  {msg.streaming && <span className="sw-stream-cursor" aria-hidden="true" />}
+                </p>
+                {msg.read && (
+                  <span className="sw-preview-read" aria-label="Read">
+                    <FiCheck size={12} aria-hidden="true" />
+                    <FiCheck size={12} aria-hidden="true" className="sw-preview-read-second" />
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+
+          {typingTab === activeTab && (
+            <div className="sw-preview-typing" aria-label="Typing">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
+        </div>
+
+        <form className="sw-preview-composer" onSubmit={handleSend}>
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={current.placeholder}
+            aria-label={current.placeholder}
+          />
+          <button type="submit" aria-label="Send preview message" className="sw-preview-send">
+            <FiSend size={15} aria-hidden="true" />
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

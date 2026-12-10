@@ -13,6 +13,7 @@ import {
 } from "react-icons/fi";
 import "react-toastify/dist/ReactToastify.css";
 import { api, API_BASE_URL } from "../services/apiClient";
+import AmbientBackdrop from "./AmbientBackdrop";
 import { SyncWaveMark, GoogleIcon } from "./SyncWaveMark";
 import "../styles/publicSurface.css";
 import "../styles/login.css";
@@ -28,7 +29,16 @@ function Login() {
   const [focusedField, setFocusedField] = useState(null);
   const [authConfig, setAuthConfig] = useState({ recaptchaEnabled: false, googleEnabled: false });
   const captchaRef = useRef(null);
+  const cardRef = useRef(null);
   const navigate = useNavigate();
+
+  const handleCardPointerMove = (e) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  };
   const location = useLocation();
 
   const recaptchaSiteKey =
@@ -158,6 +168,7 @@ function Login() {
 
   return (
     <div className="sw-public">
+      <AmbientBackdrop variant="auth" />
       <ToastContainer
         position="top-center"
         autoClose={5000}
@@ -184,7 +195,9 @@ function Login() {
           </div>
 
           <div className="sw-auth-brand-body">
-            <h1 className="sw-auth-brand-heading">Pick up right where you left off.</h1>
+            <h1 className="sw-auth-brand-heading">
+              Pick up right where <span className="sw-gradient-text">you left off.</span>
+            </h1>
             <p className="sw-auth-brand-copy">
               Your cached conversations, group permissions, and AI threads sync the moment you sign in.
             </p>
@@ -243,7 +256,12 @@ function Login() {
             </Link>
           </div>
 
-          <section className="sw-auth-card" aria-labelledby="login-heading">
+          <section
+            ref={cardRef}
+            onPointerMove={handleCardPointerMove}
+            className="sw-auth-card"
+            aria-labelledby="login-heading"
+          >
             <header className="sw-auth-header">
               <h2 id="login-heading" className="sw-auth-title">
                 Sign in

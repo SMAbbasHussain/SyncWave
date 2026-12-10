@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   FiAlertCircle,
@@ -10,6 +10,7 @@ import {
   FiShield,
 } from "react-icons/fi";
 import { api, API_BASE_URL } from "../services/apiClient";
+import AmbientBackdrop from "./AmbientBackdrop";
 import { SyncWaveMark, GoogleIcon } from "./SyncWaveMark";
 import "../styles/publicSurface.css";
 import "../styles/signup.css";
@@ -27,7 +28,16 @@ function Signup() {
   const [authConfig, setAuthConfig] = useState({ googleEnabled: false });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const cardRef = useRef(null);
   const navigate = useNavigate();
+
+  const handleCardPointerMove = (e) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  };
 
   useEffect(() => {
     api
@@ -111,6 +121,7 @@ function Signup() {
 
   return (
     <div className="sw-public">
+      <AmbientBackdrop variant="auth" />
       <div className="sw-auth-shell">
         <aside className="sw-auth-brand" aria-label="Workspace highlights">
           <div className="sw-auth-brand-top">
@@ -124,7 +135,9 @@ function Signup() {
           </div>
 
           <div className="sw-auth-brand-body">
-            <h1 className="sw-auth-brand-heading">One workspace for every conversation.</h1>
+            <h1 className="sw-auth-brand-heading">
+              One workspace for <span className="sw-gradient-text">every conversation.</span>
+            </h1>
             <p className="sw-auth-brand-copy">
               Set up your account once to access direct messaging, role-based group channels,
               anonymous rooms, and a streaming AI partner.
@@ -184,7 +197,12 @@ function Signup() {
             </Link>
           </div>
 
-          <section className="sw-auth-card sw-auth-card--wide" aria-labelledby="signup-heading">
+          <section
+            ref={cardRef}
+            onPointerMove={handleCardPointerMove}
+            className="sw-auth-card sw-auth-card--wide"
+            aria-labelledby="signup-heading"
+          >
             <header className="sw-auth-header">
               <h2 id="signup-heading" className="sw-auth-title">
                 Create your account
