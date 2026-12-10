@@ -1,14 +1,25 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router";
 import ReCAPTCHA from "react-google-recaptcha";
-import { toast, ToastContainer } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
-import "../styles/login.css";
-import Background from "./Background";
+import { toast, ToastContainer } from "react-toastify";
+import {
+  FiAlertCircle,
+  FiArrowLeft,
+  FiCpu,
+  FiEye,
+  FiEyeOff,
+  FiShield,
+  FiZap,
+} from "react-icons/fi";
+import "react-toastify/dist/ReactToastify.css";
 import { api, API_BASE_URL } from "../services/apiClient";
+import { SyncWaveMark, GoogleIcon } from "./SyncWaveMark";
+import "../styles/publicSurface.css";
+import "../styles/login.css";
 
 function Login() {
   const [formData, setFormData] = useState({ email: "", password: "" });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [captchaVerified, setCaptchaVerified] = useState(false);
@@ -20,11 +31,13 @@ function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const recaptchaSiteKey = import.meta.env.VITE_RECAPTCHA_KEY || import.meta.env.REACT_APP_RECAPTCHA_KEY || "";
+  const recaptchaSiteKey =
+    import.meta.env.VITE_RECAPTCHA_KEY || import.meta.env.REACT_APP_RECAPTCHA_KEY || "";
   const recaptchaRequired = Boolean(authConfig.recaptchaEnabled && recaptchaSiteKey);
 
   useEffect(() => {
-    api.get("/api/auth/config")
+    api
+      .get("/api/auth/config")
       .then((res) => {
         if (res.data) {
           setAuthConfig({
@@ -38,8 +51,8 @@ function Login() {
 
   useEffect(() => {
     const query = new URLSearchParams(location.search);
-    if (query.get('error')) {
-      setError(query.get('error'));
+    if (query.get("error")) {
+      setError(query.get("error"));
     }
   }, [location.search]);
 
@@ -95,14 +108,14 @@ function Login() {
       }
       recaptchaToken = captchaRef.current?.getValue() || "";
       if (!recaptchaToken) {
-        setError("Please complete the reCAPTCHA");
+        setError("Please complete the reCAPTCHA.");
         setLoading(false);
         return;
       }
     }
 
     try {
-      const response = await api.post('/api/auth/login', {
+      const response = await api.post("/api/auth/login", {
         email: formData.email.trim(),
         password: formData.password,
         recaptchaToken,
@@ -112,23 +125,27 @@ function Login() {
         _id: response.data.user._id,
         username: response.data.user.username,
         email: response.data.user.email,
-        profilePic: response.data.user.profilePic || '/PFP2.png',
-        bio: response.data.user.bio || '',
-        phoneNo: response.data.user.phoneNo || '',
-        status: response.data.user.status || 'online',
+        profilePic: response.data.user.profilePic || "/PFP2.png",
+        bio: response.data.user.bio || "",
+        phoneNo: response.data.user.phoneNo || "",
+        status: response.data.user.status || "online",
         isLoggedIn: true,
       };
 
       localStorage.setItem("token", response.data.token);
       localStorage.setItem("user", JSON.stringify(user));
 
-      navigate('/home', { replace: true });
+      navigate("/home", { replace: true });
     } catch (err) {
       console.error("Login error:", err);
       if (err.response) {
-        setError(err.response.data?.error || err.response.data?.message || "Login failed. Please try again.");
+        setError(
+          err.response.data?.error ||
+            err.response.data?.message ||
+            "Login failed. Check your credentials and try again."
+        );
       } else if (err.request) {
-        setError("No response from server. Make sure the local Go backend is running.");
+        setError("Unable to reach the server right now. Please try again shortly.");
       } else {
         setError("Unexpected error occurred. Please try again.");
       }
@@ -140,8 +157,7 @@ function Login() {
   };
 
   return (
-    <>
-      <Background />
+    <div className="sw-public">
       <ToastContainer
         position="top-center"
         autoClose={5000}
@@ -154,92 +170,194 @@ function Login() {
         pauseOnHover
         theme="dark"
       />
-      <div className="login-page-container">
-        <div className="login-decorative-oval">
-          <div className="oval-content">
-            <h1 className="oval-logo">SYNCWAVE</h1>
-            <p className="oval-welcome-text">Welcome to the future of communication</p>
-            <button
-              className="oval-signup-button"
-              onClick={() => navigate('/signup')}
-            >
-              Sign Up Now!
-            </button>
+
+      <div className="sw-auth-shell">
+        <aside className="sw-auth-brand" aria-label="Workspace overview">
+          <div className="sw-auth-brand-top">
+            <Link to="/" aria-label="SyncWave home">
+              <SyncWaveMark showText={true} size={30} />
+            </Link>
+            <Link to="/" className="sw-auth-back-link">
+              <FiArrowLeft size={15} aria-hidden="true" />
+              <span>Home</span>
+            </Link>
           </div>
-        </div>
-        <div className="container login-container">
-          <h2 className={`login-head-text ${!showCaptcha ? 'captcha-hidden' : ''}`}>Login Account</h2>
-          {error && <div className="error-message">{error}</div>}
 
-          <form onSubmit={handleSubmit}>
-            <div className="login-input-container">
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleChange}
-                onFocus={() => handleFocus('email')}
-                onBlur={handleBlur}
-                required
-                placeholder=" "
-              />
-              <label>Email</label>
-            </div>
+          <div className="sw-auth-brand-body">
+            <h1 className="sw-auth-brand-heading">Pick up right where you left off.</h1>
+            <p className="sw-auth-brand-copy">
+              Your cached conversations, group permissions, and AI threads sync the moment you sign in.
+            </p>
 
-            <div className="login-input-container">
-              <input
-                type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                onFocus={() => handleFocus('password')}
-                onBlur={handleBlur}
-                required
-                placeholder=" "
-                minLength="6"
-              />
-              <label>Password</label>
-            </div>
+            <ul className="sw-auth-highlights">
+              <li>
+                <span className="sw-auth-highlight-icon">
+                  <FiZap size={15} aria-hidden="true" />
+                </span>
+                <div>
+                  <span className="sw-auth-highlight-title">Instant local cache recovery</span>
+                  <span className="sw-auth-highlight-desc">
+                    Two-tier IndexedDB cache opens recent threads before the network settles.
+                  </span>
+                </div>
+              </li>
+              <li>
+                <span className="sw-auth-highlight-icon">
+                  <FiShield size={15} aria-hidden="true" />
+                </span>
+                <div>
+                  <span className="sw-auth-highlight-title">Isolated anonymous rooms</span>
+                  <span className="sw-auth-highlight-desc">
+                    Room-scoped HMAC aliases keep topic rooms separate from your profile.
+                  </span>
+                </div>
+              </li>
+              <li>
+                <span className="sw-auth-highlight-icon">
+                  <FiCpu size={15} aria-hidden="true" />
+                </span>
+                <div>
+                  <span className="sw-auth-highlight-title">Persisted AI workspace</span>
+                  <span className="sw-auth-highlight-desc">
+                    Streaming SSE completions ready whenever you need a quick answer.
+                  </span>
+                </div>
+              </li>
+            </ul>
+          </div>
 
-            {recaptchaRequired && (
-              <div className={`login-captcha-container ${showCaptcha ? 'show' : 'hide'}`}>
-                <ReCAPTCHA
-                  ref={captchaRef}
-                  sitekey={recaptchaSiteKey}
-                  onChange={(value) => setCaptchaVerified(!!value)}
-                  theme="dark"
-                  size="normal"
-                />
+          <div className="sw-auth-brand-footer">
+            New to SyncWave?
+            <Link to="/signup">Create an account</Link>
+          </div>
+        </aside>
+
+        <main className="sw-auth-panel">
+          <div className="sw-auth-mobile-bar">
+            <Link to="/" aria-label="SyncWave home">
+              <SyncWaveMark showText={true} size={28} />
+            </Link>
+            <Link to="/" className="sw-auth-back-link">
+              <FiArrowLeft size={15} aria-hidden="true" />
+              <span>Home</span>
+            </Link>
+          </div>
+
+          <section className="sw-auth-card" aria-labelledby="login-heading">
+            <header className="sw-auth-header">
+              <h2 id="login-heading" className="sw-auth-title">
+                Sign in
+              </h2>
+              <p className="sw-auth-subtitle">Enter your email and password to continue.</p>
+            </header>
+
+            {error && (
+              <div className="sw-alert" role="alert">
+                <FiAlertCircle size={17} aria-hidden="true" />
+                <span>{error}</span>
               </div>
             )}
 
-            <button
-              className="login-btn-login"
-              type="submit"
-              disabled={loading || !formData.email || !formData.password || (recaptchaRequired && !captchaVerified)}
-            >
-              {loading ? "Logging in..." : "Login"}
-            </button>
-          </form>
+            <form className="sw-auth-form" onSubmit={handleSubmit}>
+              <div className="sw-field">
+                <label className="sw-field-label" htmlFor="login-email">
+                  Email
+                </label>
+                <div className="sw-input-wrap">
+                  <input
+                    id="login-email"
+                    className="sw-input"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={formData.email}
+                    onChange={handleChange}
+                    onFocus={() => handleFocus("email")}
+                    onBlur={handleBlur}
+                    required
+                  />
+                </div>
+              </div>
 
-          {authConfig.googleEnabled && (
-            <button
-              className="login-btn-google"
-              onClick={() => {
-                window.location.href = `${API_BASE_URL}/api/auth/google`;
-              }}
-            >
-              <img src="https://www.gstatic.com/images/branding/product/1x/gsa_64dp.png" alt="Google Logo" />
-              Login with Google
-            </button>
-          )}
+              <div className="sw-field">
+                <label className="sw-field-label" htmlFor="login-password">
+                  Password
+                </label>
+                <div className="sw-input-wrap">
+                  <input
+                    id="login-password"
+                    className="sw-input sw-input--with-toggle"
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    onFocus={() => handleFocus("password")}
+                    onBlur={handleBlur}
+                    minLength={6}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="sw-password-toggle"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <FiEyeOff size={17} aria-hidden="true" /> : <FiEye size={17} aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
 
-          <p className="login-else-text">
-            Don't have an account? <Link to="/signup">Create New</Link>
-          </p>
-        </div>
+              {recaptchaRequired && (
+                <div className={`sw-captcha-wrap ${showCaptcha ? "is-open" : ""}`}>
+                  <ReCAPTCHA
+                    ref={captchaRef}
+                    sitekey={recaptchaSiteKey}
+                    onChange={(value) => setCaptchaVerified(!!value)}
+                    theme="dark"
+                    size="normal"
+                  />
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="sw-btn sw-btn-primary sw-btn-full sw-login-submit"
+                disabled={loading || (recaptchaRequired && !captchaVerified)}
+              >
+                {loading ? "Signing in..." : "Sign in"}
+              </button>
+            </form>
+
+            {authConfig.googleEnabled && (
+              <>
+                <div className="sw-divider" aria-hidden="true">
+                  <span>or</span>
+                </div>
+                <button
+                  type="button"
+                  className="sw-btn sw-btn-google sw-btn-full"
+                  onClick={() => {
+                    window.location.href = `${API_BASE_URL}/api/auth/google`;
+                  }}
+                >
+                  <GoogleIcon size={18} />
+                  <span>Continue with Google</span>
+                </button>
+              </>
+            )}
+
+            <p className="sw-auth-footer">
+              Don&apos;t have an account?
+              <Link to="/signup">Create one</Link>
+            </p>
+          </section>
+        </main>
       </div>
-    </>
+    </div>
   );
 }
 
