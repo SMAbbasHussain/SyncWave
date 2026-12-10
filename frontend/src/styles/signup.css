@@ -5,10 +5,10 @@
 }
 
 .sw-signup-submit {
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 540px) {
   .sw-signup-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

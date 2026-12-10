@@ -1,16 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router";
-import {
-  FiAlertCircle,
-  FiArrowLeft,
-  FiCpu,
-  FiEye,
-  FiEyeOff,
-  FiMessageSquare,
-  FiShield,
-} from "react-icons/fi";
+import { FiAlertCircle, FiEye, FiEyeOff } from "react-icons/fi";
 import { api, API_BASE_URL } from "../services/apiClient";
-import AmbientBackdrop from "./AmbientBackdrop";
+import AuthMascotScene from "./AuthMascotScene";
 import { SyncWaveMark, GoogleIcon } from "./SyncWaveMark";
 import "../styles/publicSurface.css";
 import "../styles/signup.css";
@@ -25,19 +17,13 @@ function Signup() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState(null);
   const [authConfig, setAuthConfig] = useState({ googleEnabled: false });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const cardRef = useRef(null);
+  const passwordInputRef = useRef(null);
+  const confirmInputRef = useRef(null);
   const navigate = useNavigate();
-
-  const handleCardPointerMove = (e) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
-  };
 
   useEffect(() => {
     api
@@ -54,6 +40,18 @@ function Signup() {
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+  };
+
+  const togglePassword = () => {
+    setShowPassword((prev) => !prev);
+    setFocusedField("password");
+    passwordInputRef.current?.focus();
+  };
+
+  const toggleConfirmPassword = () => {
+    setShowConfirmPassword((prev) => !prev);
+    setFocusedField("confirmPassword");
+    confirmInputRef.current?.focus();
   };
 
   const handleSubmit = async (e) => {
@@ -119,97 +117,54 @@ function Signup() {
     }
   };
 
+  let mascotMode = "idle";
+  if (focusedField === "password") {
+    mascotMode = showPassword ? "peek" : "password";
+  } else if (focusedField === "confirmPassword") {
+    mascotMode = showConfirmPassword ? "peek" : "password";
+  } else if (error) {
+    mascotMode = "error";
+  } else if (focusedField) {
+    mascotMode = "typing";
+  }
+
+  const activeText =
+    focusedField && formData[focusedField] ? String(formData[focusedField]) : formData.email;
+  const typingProgress = Math.min(1, activeText.length / 24);
+
   return (
     <div className="sw-public">
-      <AmbientBackdrop variant="auth" />
-      <div className="sw-auth-shell">
-        <aside className="sw-auth-brand" aria-label="Workspace highlights">
-          <div className="sw-auth-brand-top">
-            <Link to="/" aria-label="SyncWave home">
+      <div className="sw-studio-shell">
+        <aside className="sw-stage" aria-label="Interactive SyncWave mascots">
+          <div className="sw-stage-top">
+            <Link to="/login" className="sw-brand" aria-label="SyncWave">
               <SyncWaveMark showText={true} size={30} />
             </Link>
-            <Link to="/" className="sw-auth-back-link">
-              <FiArrowLeft size={15} aria-hidden="true" />
-              <span>Home</span>
-            </Link>
           </div>
 
-          <div className="sw-auth-brand-body">
-            <h1 className="sw-auth-brand-heading">
-              One workspace for <span className="sw-gradient-text">every conversation.</span>
-            </h1>
-            <p className="sw-auth-brand-copy">
-              Set up your account once to access direct messaging, role-based group channels,
-              anonymous rooms, and a streaming AI partner.
-            </p>
-
-            <ul className="sw-auth-highlights">
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiMessageSquare size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Private 1:1 & role-based groups</span>
-                  <span className="sw-auth-highlight-desc">
-                    Reactions, read receipts, pinned messages, and disappearing timers out of the box.
-                  </span>
-                </div>
-              </li>
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiShield size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Ephemeral anonymous rooms</span>
-                  <span className="sw-auth-highlight-desc">
-                    Participate by topic with generated room aliases and zero profile exposure.
-                  </span>
-                </div>
-              </li>
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiCpu size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Built-in streaming AI</span>
-                  <span className="sw-auth-highlight-desc">
-                    Fast SSE completions with persistent conversation history.
-                  </span>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <div className="sw-auth-brand-footer">
-            Already have an account?
-            <Link to="/login">Sign in</Link>
-          </div>
+          <AuthMascotScene
+            mode={mascotMode}
+            typingProgress={typingProgress}
+            variant="signup"
+          />
         </aside>
 
-        <main className="sw-auth-panel">
-          <div className="sw-auth-mobile-bar">
-            <Link to="/" aria-label="SyncWave home">
-              <SyncWaveMark showText={true} size={28} />
-            </Link>
-            <Link to="/" className="sw-auth-back-link">
-              <FiArrowLeft size={15} aria-hidden="true" />
-              <span>Home</span>
-            </Link>
-          </div>
+        <main className="sw-form-pane">
+          <section className="sw-form-box sw-form-box--wide" aria-labelledby="signup-heading">
+            <nav className="sw-mode-switch" aria-label="Account mode">
+              <Link to="/login" className="sw-mode-tab">
+                Sign in
+              </Link>
+              <Link to="/signup" className="sw-mode-tab is-active" aria-current="page">
+                Create account
+              </Link>
+            </nav>
 
-          <section
-            ref={cardRef}
-            onPointerMove={handleCardPointerMove}
-            className="sw-auth-card sw-auth-card--wide"
-            aria-labelledby="signup-heading"
-          >
             <header className="sw-auth-header">
-              <h2 id="signup-heading" className="sw-auth-title">
+              <h1 id="signup-heading" className="sw-auth-title">
                 Create your account
-              </h2>
-              <p className="sw-auth-subtitle">
-                Set up your profile and start messaging in seconds.
-              </p>
+              </h1>
+              <p className="sw-auth-subtitle">Join in seconds — email or Google.</p>
             </header>
 
             {error && (
@@ -234,6 +189,8 @@ function Signup() {
                     placeholder="you@example.com"
                     value={formData.email}
                     onChange={handleChange}
+                    onFocus={() => setFocusedField("email")}
+                    onBlur={() => setFocusedField(null)}
                     required
                   />
                 </div>
@@ -256,6 +213,8 @@ function Signup() {
                       maxLength={30}
                       value={formData.username}
                       onChange={handleChange}
+                      onFocus={() => setFocusedField("username")}
+                      onBlur={() => setFocusedField(null)}
                       required
                     />
                   </div>
@@ -275,6 +234,8 @@ function Signup() {
                       placeholder="+1 555 234 5678"
                       value={formData.phoneNo}
                       onChange={handleChange}
+                      onFocus={() => setFocusedField("phoneNo")}
+                      onBlur={() => setFocusedField(null)}
                       pattern="[\d\s()-+]{7,15}"
                       title="Phone number should be 7-15 digits and can include +, -, (), and spaces."
                       required
@@ -290,6 +251,7 @@ function Signup() {
                   </label>
                   <div className="sw-input-wrap">
                     <input
+                      ref={passwordInputRef}
                       id="signup-password"
                       className="sw-input sw-input--with-toggle"
                       type={showPassword ? "text" : "password"}
@@ -299,12 +261,15 @@ function Signup() {
                       minLength={6}
                       value={formData.password}
                       onChange={handleChange}
+                      onFocus={() => setFocusedField("password")}
+                      onBlur={() => setFocusedField(null)}
                       required
                     />
                     <button
                       type="button"
                       className="sw-password-toggle"
-                      onClick={() => setShowPassword((prev) => !prev)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={togglePassword}
                       aria-label={showPassword ? "Hide password" : "Show password"}
                       aria-pressed={showPassword}
                     >
@@ -323,6 +288,7 @@ function Signup() {
                   </label>
                   <div className="sw-input-wrap">
                     <input
+                      ref={confirmInputRef}
                       id="signup-confirm-password"
                       className="sw-input sw-input--with-toggle"
                       type={showConfirmPassword ? "text" : "password"}
@@ -332,12 +298,15 @@ function Signup() {
                       minLength={6}
                       value={formData.confirmPassword}
                       onChange={handleChange}
+                      onFocus={() => setFocusedField("confirmPassword")}
+                      onBlur={() => setFocusedField(null)}
                       required
                     />
                     <button
                       type="button"
                       className="sw-password-toggle"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={toggleConfirmPassword}
                       aria-label={
                         showConfirmPassword ? "Hide confirm password" : "Show confirm password"
                       }

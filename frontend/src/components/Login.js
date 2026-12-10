@@ -2,18 +2,10 @@ import React, { useState, useRef, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router";
 import ReCAPTCHA from "react-google-recaptcha";
 import { toast, ToastContainer } from "react-toastify";
-import {
-  FiAlertCircle,
-  FiArrowLeft,
-  FiCpu,
-  FiEye,
-  FiEyeOff,
-  FiShield,
-  FiZap,
-} from "react-icons/fi";
+import { FiAlertCircle, FiEye, FiEyeOff } from "react-icons/fi";
 import "react-toastify/dist/ReactToastify.css";
 import { api, API_BASE_URL } from "../services/apiClient";
-import AmbientBackdrop from "./AmbientBackdrop";
+import AuthMascotScene from "./AuthMascotScene";
 import { SyncWaveMark, GoogleIcon } from "./SyncWaveMark";
 import "../styles/publicSurface.css";
 import "../styles/login.css";
@@ -29,16 +21,8 @@ function Login() {
   const [focusedField, setFocusedField] = useState(null);
   const [authConfig, setAuthConfig] = useState({ recaptchaEnabled: false, googleEnabled: false });
   const captchaRef = useRef(null);
-  const cardRef = useRef(null);
+  const passwordInputRef = useRef(null);
   const navigate = useNavigate();
-
-  const handleCardPointerMove = (e) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    el.style.setProperty("--mx", `${e.clientX - rect.left}px`);
-    el.style.setProperty("--my", `${e.clientY - rect.top}px`);
-  };
   const location = useLocation();
 
   const recaptchaSiteKey =
@@ -87,6 +71,12 @@ function Login() {
       setShowCaptcha(true);
       setHasShownCaptcha(true);
     }
+  };
+
+  const togglePasswordVisibility = () => {
+    setShowPassword((prev) => !prev);
+    setFocusedField("password");
+    passwordInputRef.current?.focus();
   };
 
   useEffect(() => {
@@ -166,9 +156,19 @@ function Login() {
     }
   };
 
+  let mascotMode = "idle";
+  if (focusedField === "password") {
+    mascotMode = showPassword ? "peek" : "password";
+  } else if (error) {
+    mascotMode = "error";
+  } else if (focusedField === "email") {
+    mascotMode = "typing";
+  }
+
+  const typingProgress = Math.min(1, formData.email.length / 28);
+
   return (
     <div className="sw-public">
-      <AmbientBackdrop variant="auth" />
       <ToastContainer
         position="top-center"
         autoClose={5000}
@@ -182,91 +182,37 @@ function Login() {
         theme="dark"
       />
 
-      <div className="sw-auth-shell">
-        <aside className="sw-auth-brand" aria-label="Workspace overview">
-          <div className="sw-auth-brand-top">
-            <Link to="/" aria-label="SyncWave home">
+      <div className="sw-studio-shell">
+        <aside className="sw-stage" aria-label="Interactive SyncWave mascots">
+          <div className="sw-stage-top">
+            <Link to="/login" className="sw-brand" aria-label="SyncWave">
               <SyncWaveMark showText={true} size={30} />
             </Link>
-            <Link to="/" className="sw-auth-back-link">
-              <FiArrowLeft size={15} aria-hidden="true" />
-              <span>Home</span>
-            </Link>
           </div>
 
-          <div className="sw-auth-brand-body">
-            <h1 className="sw-auth-brand-heading">
-              Pick up right where <span className="sw-gradient-text">you left off.</span>
-            </h1>
-            <p className="sw-auth-brand-copy">
-              Your cached conversations, group permissions, and AI threads sync the moment you sign in.
-            </p>
-
-            <ul className="sw-auth-highlights">
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiZap size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Instant local cache recovery</span>
-                  <span className="sw-auth-highlight-desc">
-                    Two-tier IndexedDB cache opens recent threads before the network settles.
-                  </span>
-                </div>
-              </li>
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiShield size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Isolated anonymous rooms</span>
-                  <span className="sw-auth-highlight-desc">
-                    Room-scoped HMAC aliases keep topic rooms separate from your profile.
-                  </span>
-                </div>
-              </li>
-              <li>
-                <span className="sw-auth-highlight-icon">
-                  <FiCpu size={15} aria-hidden="true" />
-                </span>
-                <div>
-                  <span className="sw-auth-highlight-title">Persisted AI workspace</span>
-                  <span className="sw-auth-highlight-desc">
-                    Streaming SSE completions ready whenever you need a quick answer.
-                  </span>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <div className="sw-auth-brand-footer">
-            New to SyncWave?
-            <Link to="/signup">Create an account</Link>
-          </div>
+          <AuthMascotScene
+            mode={mascotMode}
+            typingProgress={typingProgress}
+            variant="login"
+          />
         </aside>
 
-        <main className="sw-auth-panel">
-          <div className="sw-auth-mobile-bar">
-            <Link to="/" aria-label="SyncWave home">
-              <SyncWaveMark showText={true} size={28} />
-            </Link>
-            <Link to="/" className="sw-auth-back-link">
-              <FiArrowLeft size={15} aria-hidden="true" />
-              <span>Home</span>
-            </Link>
-          </div>
-
-          <section
-            ref={cardRef}
-            onPointerMove={handleCardPointerMove}
-            className="sw-auth-card"
-            aria-labelledby="login-heading"
-          >
-            <header className="sw-auth-header">
-              <h2 id="login-heading" className="sw-auth-title">
+        <main className="sw-form-pane">
+          <section className="sw-form-box" aria-labelledby="login-heading">
+            <nav className="sw-mode-switch" aria-label="Account mode">
+              <Link to="/login" className="sw-mode-tab is-active" aria-current="page">
                 Sign in
-              </h2>
-              <p className="sw-auth-subtitle">Enter your email and password to continue.</p>
+              </Link>
+              <Link to="/signup" className="sw-mode-tab">
+                Create account
+              </Link>
+            </nav>
+
+            <header className="sw-auth-header">
+              <h1 id="login-heading" className="sw-auth-title">
+                Welcome back
+              </h1>
+              <p className="sw-auth-subtitle">Sign in to jump back into your chats.</p>
             </header>
 
             {error && (
@@ -304,6 +250,7 @@ function Login() {
                 </label>
                 <div className="sw-input-wrap">
                   <input
+                    ref={passwordInputRef}
                     id="login-password"
                     className="sw-input sw-input--with-toggle"
                     type={showPassword ? "text" : "password"}
@@ -320,11 +267,16 @@ function Login() {
                   <button
                     type="button"
                     className="sw-password-toggle"
-                    onClick={() => setShowPassword((prev) => !prev)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={togglePasswordVisibility}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
                   >
-                    {showPassword ? <FiEyeOff size={17} aria-hidden="true" /> : <FiEye size={17} aria-hidden="true" />}
+                    {showPassword ? (
+                      <FiEyeOff size={17} aria-hidden="true" />
+                    ) : (
+                      <FiEye size={17} aria-hidden="true" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -369,8 +321,8 @@ function Login() {
             )}
 
             <p className="sw-auth-footer">
-              Don&apos;t have an account?
-              <Link to="/signup">Create one</Link>
+              New here?
+              <Link to="/signup">Create an account</Link>
             </p>
           </section>
         </main>

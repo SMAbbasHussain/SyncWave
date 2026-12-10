@@ -4,16 +4,15 @@ import Login from "./components/Login";
 import Signup from "./components/Signup";
 import HomePage from "./pages/Homepage";
 import ProfileSetup from "./components/ProfileSetup";
-import LandingPage from "./pages/LandingPage";
 import LoadingToHome from "./components/LoadingToHome";
 import "./styles/App.css";
-import AuthSuccess from './components/authSuccess';
+import AuthSuccess from "./components/authSuccess";
 
 function App() {
   return (
     <Router>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/profile-setup" element={<ProfileSetup />} />
